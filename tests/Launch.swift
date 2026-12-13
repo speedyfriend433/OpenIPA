@@ -39,9 +39,18 @@ struct Launch {
         }
         let pid = app.processIdentifier
         let controller = GCController.withExtendedGamepad()
-        guard let pad = controller.extendedGamepad, let frame = Controls.contentFrame(pid, inset: 28) else {
-            fatalError("Unable to locate the game window or gamepad")
+        guard let pad = controller.extendedGamepad else { fatalError("Missing gamepad snapshot") }
+        // A visible window may precede its focused Accessibility element.
+        if !app.isActive { app.activate() }
+        var readyFrame: CGRect?
+        for _ in 0..<50 where !app.isTerminated {
+            if app.isActive, let frame = Controls.contentFrame(pid, inset: 28) {
+                readyFrame = frame
+                break
+            }
+            try await Task.sleep(for: .milliseconds(100))
         }
+        guard let frame = readyFrame else { fatalError("No focused game window for live input") }
         // Use the production poller and mapping logic. Substitute only an
         // Apple gamepad snapshot for the connected controller.
         let controls = Controls(gamepad: { pad })
