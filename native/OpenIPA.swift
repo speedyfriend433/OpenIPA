@@ -13,7 +13,7 @@ struct OpenIPA: App {
                 .onChange(of: phase) {
                     if phase == .active && !library.busy && !library.preparing { library.reload() }
                 }
-                .onDisappear { library.controls.stop() }
+                .onDisappear { library.cancelWait(); library.controls.stop() }
         }
         .defaultSize(width: 960, height: 690)
         .commands {

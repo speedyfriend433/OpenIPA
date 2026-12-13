@@ -3,6 +3,9 @@ import SwiftUI
 struct LibraryView: View {
     @Bindable var library: Library
     @ViewState private var showReport = false
+    @ViewState private var playCoverGame: Game?
+    @ViewState private var showLaunch = false
+    @ViewState private var launchAfterReport = false
     @ViewState private var hovering = false
     @ViewState private var notice = false
     @ViewState private var search = ""
@@ -35,7 +38,10 @@ struct LibraryView: View {
             if let file = library.installing {
                 ProgressView("Installing \(file)…").padding()
             } else if let game = library.selected {
-                GameView(game: game, library: library).id(game.id)
+                GameView(game: game, library: library) {
+                    playCoverGame = game
+                    showLaunch = true
+                }.id(game.id)
             } else {
                 ContentUnavailableView {
                     Label("Your iOS library", systemImage: "square.stack.3d.up.fill")
@@ -71,15 +77,48 @@ struct LibraryView: View {
                     .padding(14).allowsHitTesting(false)
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            if let status = library.launchStatus {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text(status)
+                    Spacer()
+                    Button("Stop Waiting") { library.cancelWait() }
+                }.padding().background(.bar)
+            }
+        }
+        .alert("Launch \(playCoverGame?.name ?? "game") using PlayCover?", isPresented: $showLaunch,
+               presenting: playCoverGame) { game in
+            Button("Open PlayCover") {
+                library.launch(game, profile: Profile.load(game.id), choice: .playCoverOnce)
+            }
+            if !library.prefersPlayCover(game) {
+                Button("Open & Remember") {
+                    library.launch(game, profile: Profile.load(game.id), choice: .rememberPlayCover)
+                }
+            }
+            Button("Launch Copy Directly") {
+                library.launch(game, profile: Profile.load(game.id), choice: .directCopy)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { game in
+            Text("Start \(game.name) inside PlayCover to use its setup and saves. OpenIPA will wait for the game and apply your control layout if enabled. Choose Open & Remember to use PlayCover for future launches. Direct launch skips PlayCover’s setup.")
+        }
         .onChange(of: library.diagnostic) { showReport = library.diagnostic != nil }
-        .sheet(isPresented: $showReport, onDismiss: { library.diagnostic = nil }) {
+        .sheet(isPresented: $showReport, onDismiss: {
+            library.diagnostic = nil
+            if launchAfterReport {
+                launchAfterReport = false
+                showLaunch = true
+            }
+        }) {
             VStack(alignment: .leading, spacing: 16) {
                 if library.inspecting {
                     Label("Bundled libraries", systemImage: "shippingbox").font(.title2.bold())
                     Text("This compares linked names with files in the app. A present library may still fail to load at runtime.").foregroundStyle(.secondary)
                 } else {
-                    Label("Startup diagnostics", systemImage: "stethoscope").font(.title2.bold())
-                    Text("This separate launch uses native input. Review the output for personal data before sharing.").foregroundStyle(.secondary)
+                    Label("Startup diagnostics · OpenIPA copy", systemImage: "stethoscope").font(.title2.bold())
+                    Text("This test only launches the OpenIPA installation, even if Play uses PlayCover. Review the output for personal data before sharing.").foregroundStyle(.secondary)
                 }
                 ScrollView {
                     Text(library.diagnostic ?? "").font(.body.monospaced()).textSelection(.enabled)
@@ -93,6 +132,13 @@ struct LibraryView: View {
                         NSPasteboard.general.setString(report, forType: .string)
                     }
                     Spacer()
+                    if let game = library.diagnosticGame {
+                        Button("Open in PlayCover…") {
+                            playCoverGame = game
+                            launchAfterReport = true
+                            showReport = false
+                        }
+                    }
                     Button("Done") { showReport = false }.keyboardShortcut(.defaultAction)
                 }
             }.padding(24).frame(width: 580, height: 390)

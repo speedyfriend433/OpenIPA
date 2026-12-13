@@ -3,18 +3,27 @@ import SwiftUI
 struct GameView: View {
     let game: Game
     let library: Library
+    let requestPlayCover: () -> Void
     @ViewState private var profile: Profile
     @ViewState private var confirmIdentifier = false
-    @ViewState private var confirmPlayCover = false
     @ViewState private var confirmRemoval = false
 
-    init(game: Game, library: Library) {
+    init(game: Game, library: Library, requestPlayCover: @escaping () -> Void) {
         self.game = game
         self.library = library
+        self.requestPlayCover = requestPlayCover
         _profile = State(initialValue: Profile.load(game.id))
     }
 
+    private var playTitle: String {
+        if library.diagnosing { return "Testing…" }
+        if library.launchStatus != nil { return "Waiting…" }
+        if library.preparing { return "Preparing…" }
+        return library.prefersPlayCover(game) ? "Play via PlayCover" : "Play"
+    }
+
     var body: some View {
+        let external = library.prefersPlayCover(game)
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 HStack(spacing: 16) {
@@ -22,35 +31,40 @@ struct GameView: View {
                         .resizable().frame(width: 72, height: 72).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(game.name).font(.largeTitle.bold()).lineLimit(2)
-                        Text(game.bundleIdentifier).foregroundStyle(.secondary).textSelection(.enabled)
-                        Text("Compatibility revision \(game.layout)").font(.caption).foregroundStyle(.secondary)
+                        Text(external ? game.id : game.bundleIdentifier).foregroundStyle(.secondary).textSelection(.enabled)
+                        Text(external ? "PlayCover copy · Separate saves" : "OpenIPA copy · Compatibility revision \(game.layout)")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     if library.preparing || library.diagnosing { ProgressView().controlSize(.small) }
-                    Button(library.diagnosing ? "Testing…" : (library.preparing ? "Preparing…" : "Play"), systemImage: "play.fill") { library.launch(game, profile: profile) }
+                    Button(playTitle, systemImage: "play.fill") { library.launch(game, profile: profile) }
                         .buttonStyle(.borderedProminent).controlSize(.large)
                         .accessibilityIdentifier("openipa.play")
                         .keyboardShortcut(.return, modifiers: [])
                         .disabled(library.preparing || library.diagnosing)
                     Menu("Options", systemImage: "ellipsis.circle") {
-                        Button("Launch PlayCover Copy…", systemImage: "arrow.up.forward.app") {
-                            confirmPlayCover = true
+                        Button("Open in PlayCover…", systemImage: "arrow.up.forward.app", action: requestPlayCover)
+                        if external {
+                            Button("Use OpenIPA Copy for Play", systemImage: "arrow.uturn.backward") {
+                                library.useOpenIPA(game)
+                            }
                         }
                         Divider()
+                        Text("OpenIPA copy")
                         if game.supportsSuffix {
                             Button(game.usesSuffix ? "Use Legacy Identifier Prefix…" : "Use Identifier Suffix…", systemImage: "tag") {
                                 confirmIdentifier = true
                             }
                         }
                         Button("Inspect Libraries", systemImage: "shippingbox") { library.inspect(game) }
-                        Button("Run Diagnostics", systemImage: "stethoscope") { library.diagnose(game) }
+                        Button("Diagnose OpenIPA Copy", systemImage: "stethoscope") { library.diagnose(game) }
                         Button("Show in Finder", systemImage: "folder") {
                             NSWorkspace.shared.activateFileViewerSelecting([game.url])
                         }
-                        Button("Move to Trash…", systemImage: "trash", role: .destructive) { confirmRemoval = true }
+                        Button("Move OpenIPA Copy to Trash…", systemImage: "trash", role: .destructive) { confirmRemoval = true }
                     }.disabled(library.preparing || library.diagnosing).labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
                 }
-                if game.needsUpdate {
+                if game.needsUpdate && !external {
                     HStack {
                         Label("A compatibility update will apply when you press Play.", systemImage: "arrow.triangle.2.circlepath")
                         Spacer()
@@ -63,9 +77,10 @@ struct GameView: View {
                 Toggle(isOn: $profile.enabled) {
                     Label("Map controls", systemImage: "gamecontroller").font(.title2.bold())
                 }.toggleStyle(.switch)
+                    .disabled(library.launchStatus != nil)
                     .accessibilityIdentifier("openipa.mapping")
                 if profile.enabled {
-                    LayoutEditor(profile: $profile)
+                    LayoutEditor(profile: $profile).disabled(library.launchStatus != nil)
                 } else {
                     VStack(alignment: .leading, spacing: 14) {
                         Label("Mouse clicks and drags go directly to the app.", systemImage: "computermouse")
@@ -79,12 +94,6 @@ struct GameView: View {
         }
         .onChange(of: profile.enabled) { if !profile.enabled { library.controls.stop() } }
         .onChange(of: try? JSONEncoder().encode(profile)) { profile.save(game.id) }
-        .alert("Launch the PlayCover copy of \(game.name)?", isPresented: $confirmPlayCover) {
-            Button("Cancel", role: .cancel) {}
-            Button("Launch") { library.launch(game, profile: profile, playCoverCopy: true) }
-        } message: {
-            Text("Opens the existing PlayCover installation for \(game.id) with its own saves and settings. This uses your OpenIPA control layout if mapping is on. The regular Play button still opens the OpenIPA copy.")
-        }
         .alert(game.usesSuffix ? "Use the legacy identifier prefix?" : "Use an identifier suffix?", isPresented: $confirmIdentifier) {
             Button("Cancel", role: .cancel) {}
             Button("Apply") { library.changeIdentifier(game) }

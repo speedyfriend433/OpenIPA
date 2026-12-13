@@ -84,9 +84,11 @@ if [[ ${1:-} == --windows ]]; then
     "$app/Orbit" --probe | grep -q 'UIViewController GCController org.openipa.example.orbit.openipa.guest'
     "$temp/Launch" "$PWD/dist/OpenIPA.app" "$app" "$temp/Queue/org.openipa.example.scratchpad/Game.app"
     if [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
-        HOME="$home" "$temp/External" "$OPENIPA_LIBRARY" "$other"
+        HOME="$home" "$temp/External" "$OPENIPA_LIBRARY" "$other" --windows
         "$temp/Drop" "$PWD/dist/OpenIPA.app" "$PWD/target/scratchpad/Scratchpad.ipa" "$PWD/target/example/Orbit.ipa"
     fi
+else
+    HOME="$home" "$temp/External" "$OPENIPA_LIBRARY" "$other"
 fi
 shasum -a 256 -c "$temp/before"
 codesign --verify --strict --deep "$other"

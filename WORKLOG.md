@@ -98,3 +98,11 @@ The desktop controller test supplies an Apple GameController snapshot to the liv
 Added a one-time launch option for games already installed in both libraries. Rust checks the matching external bundle and signature. Swift verifies the running app's identity before enabling mapped controls. External copies stay outside OpenIPA's repair, diagnostic and removal paths. This leaves native Keychain behavior unchanged.
 
 Tests use a temporary home with a second signed Orbit fixture. They cover missing apps, identifier mismatches, modified metadata, symlinks and unchanged bundle files. The hosted desktop test checks that the external window opens and the OpenIPA library selection stays intact.
+
+## 0.2.5 · Launch progress and PlayCover startup
+
+An external launch could leave the launcher showing Preparing indefinitely. Verification, macOS launch acknowledgement and waiting for a game started inside PlayCover now have separate status messages and time limits. Stop Waiting discards late replies. Diagnostics identify the OpenIPA copy and its actual signed bundle ID.
+
+Open in PlayCover lets the user start the game in PlayCover itself. The launcher checks the signed installation and compares the running executable to the verified copy, including through a shortcut. Open & Remember saves a preference per game after those checks. Direct launch remains available.
+
+Tests simulate a missing reply, a late completion, cancellation and retry. The desktop fixture checks recognition of an already running sample, persistence and reset without installing PlayCover. These tests do not establish compatibility with any third-party game.

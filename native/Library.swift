@@ -1,6 +1,43 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+// NSWorkspace may never complete a launch request. Stop waiting without
+// letting a late response start controls or change the saved launch choice.
+@MainActor
+enum LaunchWait {
+    struct Timeout: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    static func run<Value: Sendable>(for limit: Duration, message: String,
+                                     operation: @escaping @MainActor () async throws -> Value) async throws -> Value {
+        try Task.checkCancellation()
+        let (stream, continuation) = AsyncThrowingStream<Value, Error>.makeStream()
+        let work = Task {
+            do {
+                try Task.checkCancellation()
+                continuation.yield(try await operation())
+                continuation.finish()
+            } catch { continuation.finish(throwing: error) }
+        }
+        let timer = Task {
+            try await Task.sleep(for: limit)
+            continuation.finish(throwing: Timeout(message: message))
+        }
+        defer {
+            work.cancel()
+            timer.cancel()
+            continuation.finish()
+        }
+        for try await value in stream {
+            try Task.checkCancellation()
+            return value
+        }
+        throw CancellationError()
+    }
+}
+
 @MainActor @Observable
 final class Library {
     var games: [Game] = []
@@ -11,10 +48,30 @@ final class Library {
     var busy: Bool { installing != nil }
     private var pending = [URL]()
 
-    init(root: URL = Core.root) { self.root = root }
+    enum LaunchChoice { case preferred, directCopy, playCoverOnce, rememberPlayCover }
+    private(set) var launchStatus: String?
+    private var launchTask: Task<Void, Never>?
+    func cancelWait() { launchTask?.cancel() }
+    private let preferences: UserDefaults
+    private var playCoverIDs: Set<String>
+    private static let preferenceKey = "preferredPlayCoverCopies"
+
+    init(root: URL = Core.root, preferences: UserDefaults = .standard) {
+        self.root = root
+        self.preferences = preferences
+        playCoverIDs = Set(preferences.stringArray(forKey: Self.preferenceKey) ?? [])
+    }
+
+    func prefersPlayCover(_ game: Game) -> Bool { playCoverIDs.contains(game.id) }
+
+    func useOpenIPA(_ game: Game) {
+        playCoverIDs.remove(game.id)
+        preferences.set(playCoverIDs.sorted(), forKey: Self.preferenceKey)
+    }
 
     var error: String?
     var diagnostic: String?
+    private(set) var diagnosticGame: Game?
     private(set) var inspecting = false
     private(set) var diagnosing = false
     let controls = Controls()
@@ -79,7 +136,7 @@ final class Library {
         prepare(game, launchWith: nil, changeID: true)
     }
 
-    func launch(_ game: Game, profile: Profile, playCoverCopy: Bool = false) {
+    func launch(_ game: Game, profile: Profile, choice: LaunchChoice = .preferred) {
         guard !preparing && !diagnosing else { return }
         if profile.enabled && !AXIsProcessTrusted() {
             let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
@@ -87,22 +144,92 @@ final class Library {
             error = "Mapped controls need Accessibility in System Settings → Privacy & Security. Enable OpenIPA and relaunch it, or turn off mapping for native input."
             return
         }
-        guard playCoverCopy else {
+        guard choice != .preferred || prefersPlayCover(game) else {
             prepare(game, launchWith: profile)
             return
         }
         // Keep external URLs out of games, prepare(), diagnostics and removal.
         preparing = true
-        Task {
-            defer { preparing = false }
+        launchTask = Task {
+            defer { preparing = false; launchStatus = nil; launchTask = nil }
             do {
-                let path = try await Task.detached(priority: .userInitiated) { [root] in
-                    try Core.call("playcover-path", game.id, root: root) as String
-                }.value
-                try await open(URL(filePath: path, directoryHint: .isDirectory),
-                               identifier: game.id, name: game.name, profile: profile, external: true)
+                if choice == .directCopy {
+                    let url = try await verifiedCopy(game)
+                    try await open(url, identifier: game.id, name: game.name, profile: profile, external: true)
+                    return
+                }
+                try await followPlayCover(game, profile: profile, remember: choice == .rememberPlayCover)
+            } catch is CancellationError {
+                return
             } catch { self.error = error.localizedDescription }
         }
+    }
+
+    private func verifiedCopy(_ game: Game) async throws -> URL {
+        launchStatus = "Verifying the PlayCover copy of \(game.name)…"
+        let path = try await LaunchWait.run(for: .seconds(90), message: "Signature verification for \(game.name) timed out. No controls were connected.") { [root] in
+            try await Task.detached(priority: .userInitiated) {
+                try Core.call("playcover-path", game.id, root: root) as String
+            }.value
+        }
+        return URL(filePath: path, directoryHint: .isDirectory)
+    }
+
+    private func requestOpen(_ url: URL, name: String, config: NSWorkspace.OpenConfiguration) async throws -> NSRunningApplication {
+        launchStatus = "Waiting for macOS to open \(name)…"
+        return try await LaunchWait.run(for: .seconds(30), message: "macOS did not confirm the launch of \(name) within 30 seconds. Check whether it opened before retrying.") {
+            try await NSWorkspace.shared.openApplication(at: url, configuration: config)
+        }
+    }
+
+    // PlayCover creates a directory of links in ~/Applications. Its bundle URL
+    // can differ from the signed installation even when the executable is identical.
+    static func matchesExecutable(_ expected: URL, executable: URL?) -> Bool {
+        guard let executable, let target = Bundle(url: expected)?.executableURL else { return false }
+        return executable.resolvingSymlinksInPath().standardizedFileURL.path ==
+            target.resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    private func followPlayCover(_ game: Game, profile: Profile, remember: Bool) async throws {
+        try Task.checkCancellation()
+        let workspace = NSWorkspace.shared
+        func candidates() -> [NSRunningApplication] {
+            NSRunningApplication.runningApplications(withBundleIdentifier: game.id)
+                .filter { !$0.isTerminated }
+        }
+        if candidates().isEmpty {
+            guard let launcher = workspace.urlForApplication(withBundleIdentifier: "io.playcover.PlayCover") else {
+                error = "PlayCover is unavailable. Open PlayCover and start \(game.name), then try again."
+                return
+            }
+            _ = try await requestOpen(launcher, name: "PlayCover", config: .init())
+        }
+        launchStatus = "Start \(game.name) inside PlayCover. OpenIPA will check the running game."
+        for _ in 0..<480 {
+            try Task.checkCancellation()
+            let running = candidates().filter { $0.isFinishedLaunching && $0.executableURL != nil }
+            if !running.isEmpty {
+                // PlayCover can update the app on launch. Verify the resulting copy.
+                let url = try await verifiedCopy(game)
+                guard let app = running.first(where: { Self.matchesExecutable(url, executable: $0.executableURL) }) else {
+                    error = "Another copy of \(game.name) is running. Quit it and start the game inside PlayCover."
+                    return
+                }
+                guard !app.isTerminated else {
+                    error = "\(game.name) closed in PlayCover before OpenIPA could connect."
+                    return
+                }
+                if remember {
+                    playCoverIDs.insert(game.id)
+                    preferences.set(playCoverIDs.sorted(), forKey: Self.preferenceKey)
+                }
+                controls.start(app, profile: profile)
+                app.activate()
+                return
+            }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        error = "OpenIPA didn’t see \(game.name) running in PlayCover within two minutes. Start the game there and try again."
     }
 
     private func prepare(_ game: Game, launchWith profile: Profile?, changeID: Bool = false) {
@@ -112,8 +239,8 @@ final class Library {
             return
         }
         preparing = true
-        Task {
-            defer { preparing = false }
+        launchTask = Task {
+            defer { preparing = false; launchStatus = nil; launchTask = nil }
             do {
                 let action = changeID ? (game.usesSuffix ? "prefix-id" : "suffix-id") : "prepare"
                 let ready: Game = try await Task.detached(priority: .userInitiated) { [root] in
@@ -122,9 +249,11 @@ final class Library {
                 if let index = games.firstIndex(where: { $0.id == ready.id }) {
                     games[index] = ready
                 }
-                guard let profile else { return }
+                guard let profile, !Task.isCancelled else { return }
                 try await open(ready.url, identifier: ready.bundleIdentifier, name: ready.name,
                                profile: profile, external: false)
+            } catch is CancellationError {
+                return
             } catch { self.error = error.localizedDescription }
         }
     }
@@ -132,8 +261,8 @@ final class Library {
     private func open(_ url: URL, identifier: String, name: String,
                       profile: Profile, external: Bool) async throws {
         let failure = external
-            ? "The PlayCover copy of \(name) closed shortly after launch. Check that it opens in PlayCover."
-            : "\(name) closed shortly after launch. Choose Run Diagnostics in the options menu to check the exit status."
+            ? "The PlayCover copy of \(name) closed after a direct launch. Choose Open in PlayCover and start the game there."
+            : "The OpenIPA copy of \(name) closed shortly after launch. Choose Diagnose OpenIPA Copy in the options menu to check the exit status."
         let config = NSWorkspace.OpenConfiguration()
         // Ask for the selected path explicitly when an unrelated copy
         // with this bundle identifier is already running.
@@ -141,9 +270,9 @@ final class Library {
         config.createsNewApplicationInstance = !running.isEmpty && !running.contains {
             Self.matches(url, bundle: $0.bundleURL, executable: $0.executableURL)
         }
-        let app = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
+        let app = try await requestOpen(url, name: name, config: config)
         for _ in 0..<20 {
-            if app.isTerminated || (app.bundleIdentifier != nil && (app.bundleURL != nil || app.executableURL != nil)) {
+            if app.isTerminated || (app.bundleIdentifier != nil && (app.executableURL != nil || (!external && app.bundleURL != nil))) {
                 break
             }
             try await Task.sleep(for: .milliseconds(50))
@@ -152,7 +281,9 @@ final class Library {
             error = failure
             return
         }
-        guard Self.matches(url, bundle: app.bundleURL, executable: app.executableURL),
+        let matchesCopy = external ? Self.matchesExecutable(url, executable: app.executableURL)
+                                   : Self.matches(url, bundle: app.bundleURL, executable: app.executableURL)
+        guard matchesCopy,
               app.bundleIdentifier == identifier else {
             if let actual = app.bundleURL, !Self.matches(url, bundle: actual, executable: nil) {
                 error = "macOS opened another copy at \(actual.path). Quit that copy and try again."
@@ -178,6 +309,7 @@ final class Library {
 
     func inspect(_ game: Game) {
         guard !preparing && !diagnosing else { return }
+        diagnosticGame = nil
         inspecting = true
         diagnosing = true
         Task {
@@ -197,6 +329,7 @@ final class Library {
             return
         }
         inspecting = false
+        diagnosticGame = game
         diagnosing = true
         Task {
             defer { diagnosing = false; reload() }
@@ -211,6 +344,7 @@ final class Library {
     func remove(_ game: Game) {
         do {
             try FileManager.default.trashItem(at: game.url.deletingLastPathComponent(), resultingItemURL: nil)
+            useOpenIPA(game)
             reload()
         } catch { self.error = error.localizedDescription }
     }

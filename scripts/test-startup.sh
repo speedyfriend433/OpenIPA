@@ -40,6 +40,7 @@ check() {
     if [[ $mode != --windows ]]; then codesign -fs - "$installed"; fi
     report=$("$cli" diagnose "$id")
     echo "$report"
+    grep -Fq "Tested OpenIPA copy · $(plutil -extract CFBundleIdentifier raw -o - "$installed/Info.plist")" <<< "$report"
     grep -q 'exit code 0' <<< "$report"
     grep -q 'Loaded from this app.*Feature.dylib' <<< "$report"
     grep -q 'Initializers started.*Feature.dylib' <<< "$report"
