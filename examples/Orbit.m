@@ -38,11 +38,19 @@ extern int orbit_position(int score);
     NSInteger i = orbit_position((int)self.hits);
     self.target.frame = CGRectMake(x[i]*size.width-44, y[i]*size.height-44, 88, 88);
 }
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [super touchesBegan:touches withEvent:event];
+    if ([NSProcessInfo.processInfo.arguments containsObject:@"--test-controls"]) {
+        self.view.window.windowScene.title = [NSString stringWithFormat:@"Miss %@, expected %@",
+            NSStringFromCGPoint([touches.anyObject locationInView:self.view]),
+            NSStringFromCGRect(self.target.frame)];
+    }
+}
 - (void)hit {
     self.score.text = [NSString stringWithFormat:@"Orbit   /   %ld stars", (long)++self.hits];
     [self.view setNeedsLayout];
-    if (self.hits == 6 && [NSProcessInfo.processInfo.arguments containsObject:@"--test-controls"]) {
-        self.view.window.windowScene.title = @"Six stars";
+    if ([NSProcessInfo.processInfo.arguments containsObject:@"--test-controls"]) {
+        self.view.window.windowScene.title = self.score.text;
     }
 }
 @end

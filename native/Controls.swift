@@ -84,7 +84,26 @@ final class Controls {
     }
 
     private func send(_ pid: pid_t) {
-        Self.event(for: state, frame: frame)?.postToPid(pid)
+        if !Self.deliver(state, frame: frame, to: pid), state.event == 1 {
+            state = OIPointer()
+        }
+    }
+
+    // Route through WindowServer so UIKit receives window-local coordinates.
+    // Refuse to start a gesture over another app, including floating panels.
+    @discardableResult
+    static func deliver(_ state: OIPointer, frame: CGRect, to pid: pid_t) -> Bool {
+        guard let event = event(for: state, frame: frame) else { return false }
+        if state.event == 1 {
+            var hit: AXUIElement?
+            var owner: pid_t = 0
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(),
+                     Float(event.location.x), Float(event.location.y), &hit) == .success,
+                  let hit, AXUIElementGetPid(hit, &owner) == .success, owner == pid else { return false }
+        }
+        event.post(tap: .cghidEventTap)
+        return true
     }
 
     static func event(for state: OIPointer, frame: CGRect) -> CGEvent? {

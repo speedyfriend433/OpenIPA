@@ -51,22 +51,28 @@ struct Launch {
                 index != 1 && index < keys.count && keys[index] == key
             }
             let down = oi_step(OIPointer(), mask, axis, points, OIPoint())
-            Controls.event(for: down, frame: frame)?.postToPid(pid)
+            guard Controls.deliver(down, frame: frame, to: pid) else {
+                fatalError("No guest under target at step \(index) in frame \(frame)")
+            }
             try await Task.sleep(for: .milliseconds(80))
             let up = oi_step(down, 0, OIPoint(), points, OIPoint())
-            Controls.event(for: up, frame: frame)?.postToPid(pid)
+            Controls.deliver(up, frame: frame, to: pid)
             try await Task.sleep(for: .milliseconds(260))
+            let title = windowTitle(pid)
+            guard title.contains("\(index + 1) stars") else {
+                fatalError("Expected hit \(index+1), got \(title) for frame \(frame)")
+            }
         }
-        // Orbit changes its window title only after six hits in test mode.
-        try await Task.sleep(for: .seconds(1))
+        print("Orbit acknowledged six mapped inputs")
+    }
+
+    static func windowTitle(_ pid: pid_t) -> String {
         let element = AXUIElementCreateApplication(pid)
         var window: CFTypeRef?
         var title: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &window) == .success,
               let window else { fatalError("No focused window") }
         AXUIElementCopyAttributeValue(window as! AXUIElement, kAXTitleAttribute as CFString, &title)
-        precondition(!app.isTerminated && (title as? String)?.contains("Six stars") == true,
-                     "Orbit did not acknowledge all six inputs")
-        print("Orbit acknowledged six mapped inputs")
+        return (title as? String) ?? "(missing)"
     }
 }
