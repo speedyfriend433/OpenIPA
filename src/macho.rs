@@ -4,7 +4,7 @@ use std::{
     fs::{self, File, Permissions},
     io::{BufReader, Read},
     os::unix::fs::PermissionsExt,
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
 };
 
@@ -18,6 +18,7 @@ fn u32_at(buf: &[u8], offset: usize) -> Result<u32> {
 
 #[derive(Debug, PartialEq)]
 struct Target {
+    catalyst: bool,
     min: u32,
     sdk: u32,
 }
@@ -35,14 +36,17 @@ fn commands(mut buf: &[u8], count: u32) -> Result<Target> {
                 "Encrypted executable. Export an unencrypted build from the developer."
             ),
             0x32 => {
-                ensure!(u32_at(cmd, 8)? == 2, "Expected an iOS device binary");
+                let platform = u32_at(cmd, 8)?;
+                ensure!(matches!(platform, 2 | 6), "Expected an iOS device binary");
                 version = Some(Target {
+                    catalyst: platform == 6,
                     min: u32_at(cmd, 12)?,
                     sdk: u32_at(cmd, 16)?,
                 });
             }
             0x25 => {
                 version = Some(Target {
+                    catalyst: false,
                     min: u32_at(cmd, 8)?,
                     sdk: u32_at(cmd, 12)?,
                 })
@@ -84,6 +88,11 @@ pub fn convert(path: &Path, stage: &Path, main: bool) -> Result<()> {
     let mut buf = vec![0; size];
     file.read_exact(&mut buf)?;
     let target = commands(&buf, u32_at(&header, 16)?)?;
+    if target.catalyst {
+        ensure!(!main, "Expected an iOS device executable");
+        fs::set_permissions(path, Permissions::from_mode(0o755))?;
+        return Ok(());
+    }
     let min = target.min.max(13 << 16);
     let output = stage.join("converted");
     run(Command::new("/usr/bin/vtool")
@@ -157,6 +166,7 @@ fn validates_all_load_commands() {
     assert_eq!(
         commands(&data, 2).unwrap(),
         Target {
+            catalyst: false,
             min: 16 << 16,
             sdk: 17 << 16
         }
@@ -166,4 +176,40 @@ fn validates_all_load_commands() {
     for n in 0..data.len() {
         assert!(commands(&data[..n], 2).is_err());
     }
+}
+
+// iOS loaders can resolve @executable_path libraries anywhere in the app.
+// The Frameworks subtree is handled separately, including extensionless binaries.
+pub fn loose_libraries(app: &Path) -> Result<Vec<PathBuf>> {
+    fn scan(dir: &Path, root: bool, paths: &mut Vec<PathBuf>) -> Result<()> {
+        for item in fs::read_dir(dir)? {
+            let item = item?;
+            let ty = item.file_type()?;
+            ensure!(!ty.is_symlink(), "Unexpected link in installed app");
+            if ty.is_dir() {
+                if !(root && item.file_name() == "Frameworks") {
+                    scan(&item.path(), false, paths)?;
+                }
+            } else if ty.is_file()
+                && item
+                    .path()
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("dylib"))
+            {
+                paths.push(item.path());
+            }
+        }
+        Ok(())
+    }
+    let mut paths = Vec::new();
+    scan(app, true, &mut paths)?;
+    Ok(paths)
+}
+
+pub fn adapt_loose(app: &Path, stage: &Path) -> Result<()> {
+    for path in loose_libraries(app)? {
+        convert(&path, stage, false).with_context(|| format!("Cannot adapt {}", path.display()))?;
+        sign(&path, None)?;
+    }
+    Ok(())
 }

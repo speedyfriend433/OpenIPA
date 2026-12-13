@@ -3,6 +3,7 @@
 #import <GameController/GameController.h>
 
 extern int orbit_position(int score);
+extern int orbit_increment(void);
 
 @interface Orbit : UIViewController
 @property(nonatomic,strong) UIButton *target;
@@ -57,7 +58,8 @@ extern int orbit_position(int score);
     }
 }
 - (void)hit {
-    self.score.text = [NSString stringWithFormat:@"Orbit   /   %ld stars", (long)++self.hits];
+    self.hits += orbit_increment();
+    self.score.text = [NSString stringWithFormat:@"Orbit   /   %ld stars", (long)self.hits];
     [self.view setNeedsLayout];
     if ([NSProcessInfo.processInfo.arguments containsObject:@"--test-controls"]) {
         self.view.window.windowScene.title = self.score.text;
@@ -88,7 +90,7 @@ extern int orbit_position(int score);
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc == 2 && !strcmp(argv[1], "--probe")) {
-            if (orbit_position(7) != 1) return 1;
+            if (orbit_position(7) != 1 || orbit_increment() != 1) return 1;
             printf("%s %s %s\n", class_getName(Orbit.superclass), class_getName(GCController.class),
                    NSBundle.mainBundle.bundleIdentifier.UTF8String);
             return 0;

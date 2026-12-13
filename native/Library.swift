@@ -7,6 +7,7 @@ final class Library {
     var selection: String?
     private let root: URL
     private(set) var installing: String?
+    private(set) var preparing = false
     var busy: Bool { installing != nil }
     private var pending = [URL]()
 
@@ -68,15 +69,21 @@ final class Library {
     }
 
     func launch(_ game: Game, profile: Profile) {
+        guard !preparing else { return }
         if profile.enabled && !AXIsProcessTrusted() {
             let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
             _ = AXIsProcessTrustedWithOptions(options)
             error = "Mapped controls need Accessibility in System Settings → Privacy & Security. Enable OpenIPA and relaunch it, or turn off mapping for native input."
             return
         }
+        preparing = true
         Task {
+            defer { preparing = false }
             do {
-                let app = try await NSWorkspace.shared.openApplication(at: game.url, configuration: .init())
+                let ready: Game = try await Task.detached(priority: .userInitiated) { [root] in
+                    try Core.call("prepare", game.id, root: root) as Game
+                }.value
+                let app = try await NSWorkspace.shared.openApplication(at: ready.url, configuration: .init())
                 guard app.bundleURL?.resolvingSymlinksInPath().path == game.url.resolvingSymlinksInPath().path else {
                     error = "macOS opened a different copy. Quit it and launch this one again."
                     return

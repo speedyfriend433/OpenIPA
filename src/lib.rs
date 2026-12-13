@@ -43,6 +43,8 @@ pub struct Game {
     pub name: String,
     pub version: String,
     pub path: PathBuf,
+    #[serde(default)]
+    layout: u32,
 }
 
 struct Stage(PathBuf);
@@ -52,8 +54,18 @@ impl Drop for Stage {
     }
 }
 
-pub fn install(ipa: &Path, library: &Path) -> Result<Game> {
-    fs::create_dir_all(library)?;
+fn seal(app: &Path, stage: &Stage) -> Result<()> {
+    let entitlements = stage.0.join("sandbox.plist");
+    fs::write(&entitlements, include_bytes!("../native/App.entitlements"))?;
+    macho::sign(app, Some(&entitlements))?;
+    run(Command::new("/usr/bin/codesign")
+        .args(["--verify", "--deep", "--strict"])
+        .arg(app))?;
+    fs::remove_file(entitlements)?;
+    Ok(())
+}
+
+fn staging(library: &Path) -> Result<Stage> {
     let dir = library.join(format!(
         ".import-{}",
         SystemTime::now()
@@ -61,7 +73,12 @@ pub fn install(ipa: &Path, library: &Path) -> Result<Game> {
             .as_nanos()
     ));
     fs::create_dir(&dir)?;
-    let stage = Stage(dir);
+    Ok(Stage(dir))
+}
+
+pub fn install(ipa: &Path, library: &Path) -> Result<Game> {
+    fs::create_dir_all(library)?;
+    let stage = staging(library)?;
     let app = archive::extract(ipa, &stage.0)?;
     let plist = app.join("Info.plist");
     ensure!(
@@ -89,11 +106,13 @@ pub fn install(ipa: &Path, library: &Path) -> Result<Game> {
         name,
         version,
         path: dest.join("Game.app"),
+        layout: 1,
     };
     macho::convert(&app.join(&exe), &stage.0, true).context("Cannot prepare main executable")?;
     if app.join("Frameworks").is_dir() {
         macho::dependencies(&app.join("Frameworks"), &stage.0)?;
     }
+    macho::adapt_loose(&app, &stage.0)?;
     for (key, value) in [
         (
             "CFBundleIdentifier",
@@ -113,13 +132,7 @@ pub fn install(ipa: &Path, library: &Path) -> Result<Game> {
             r#"["MacOSX"]"#,
         ])
         .arg(&plist))?;
-    let entitlements = stage.0.join("sandbox.plist");
-    fs::write(&entitlements, include_bytes!("../native/App.entitlements"))?;
-    macho::sign(&app, Some(&entitlements))?;
-    run(Command::new("/usr/bin/codesign")
-        .args(["--verify", "--deep", "--strict"])
-        .arg(&app))?;
-    fs::remove_file(entitlements)?;
+    seal(&app, &stage)?;
     fs::write(stage.0.join("app.json"), serde_json::to_vec_pretty(&game)?)?;
     fs::rename(&stage.0, dest)?;
     Ok(game)
@@ -151,18 +164,56 @@ pub fn list(library: &Path) -> Result<Vec<Game>> {
     Ok(games)
 }
 
+// Upgrade pre-layout-1 installations on Play. Only swap the app once the
+// staged copy has been converted, signed and verified. Keep all user data
+// and sibling files in place. An interrupted metadata write is retryable.
+fn prepare(library: &Path, id: &str) -> Result<Game> {
+    let mut game = list(library)?
+        .into_iter()
+        .find(|g| g.id == id)
+        .context("App not installed")?;
+    if game.layout >= 1 {
+        return Ok(game);
+    }
+    let app = &game.path;
+    ensure!(
+        app.symlink_metadata()?.is_dir(),
+        "Expected an app directory"
+    );
+    let stage = staging(library)?;
+    let dir = app.parent().context("Missing library entry")?;
+    game.layout = 1;
+    let metadata = stage.0.join("app.json");
+    fs::write(&metadata, serde_json::to_vec_pretty(&game)?)?;
+    if !macho::loose_libraries(app)?.is_empty() {
+        run(Command::new("/usr/bin/codesign")
+            .args(["--verify", "--deep", "--strict"])
+            .arg(app))?;
+        let copy = stage.0.join("Game.app");
+        run(Command::new("/bin/cp").arg("-cR").arg(app).arg(&copy))?;
+        macho::adapt_loose(&copy, &stage.0)?;
+        seal(&copy, &stage)?;
+        let src = CString::new(copy.as_os_str().as_encoded_bytes())?;
+        let dst = CString::new(app.as_os_str().as_encoded_bytes())?;
+        // SAFETY: both paths are distinct NUL-terminated names alive through the call.
+        if unsafe { libc::renamex_np(src.as_ptr(), dst.as_ptr(), libc::RENAME_SWAP) } != 0 {
+            return Err(std::io::Error::last_os_error()).context("Could not replace app");
+        }
+    }
+    fs::rename(metadata, dir.join("app.json"))?;
+    Ok(game)
+}
+
 pub fn request(action: &str, arg: &str, library: &Path) -> Result<String> {
     match action {
         "import" => Ok(serde_json::to_string(&install(Path::new(arg), library)?)?),
         "list" => Ok(serde_json::to_string(&list(library)?)?),
+        "prepare" => Ok(serde_json::to_string(&prepare(library, arg)?)?),
         "launch" => {
-            let game = list(library)?
-                .into_iter()
-                .find(|g| g.id == arg)
-                .context("App not installed")?;
+            let game = prepare(library, arg)?;
             run(Command::new("/usr/bin/open").arg(game.path))
         }
-        _ => bail!("Usage: openipa import FILE.ipa | list | launch BUNDLE_ID"),
+        _ => bail!("Usage: openipa import FILE.ipa | list | prepare BUNDLE_ID | launch BUNDLE_ID"),
     }
 }
 

@@ -23,7 +23,21 @@ codesign --verify --deep --strict "$app"
 codesign -d --entitlements - "$app" | grep -q com.apple.security.app-sandbox
 vtool -show-build "$app/Frameworks/Star.framework/Star" | grep -q MACCATALYST
 vtool -show-build "$app/Orbit" | grep -q MACCATALYST
+vtool -show-build "$app/Score.ios.dylib" | grep -q MACCATALYST
 target/release/openipa list | grep -q org.openipa.example.orbit
+
+# Reproduce an older install with a device dylib next to its Catalyst executable.
+metadata="$OPENIPA_LIBRARY/org.openipa.example.orbit/app.json"
+plutil -remove layout "$metadata"
+plutil -convert json "$metadata"
+cp target/example/Payload/Orbit.app/Score.ios.dylib "$app/"
+codesign --force --sign - --entitlements native/App.entitlements "$app"
+vtool -show-build "$app/Score.ios.dylib" | grep -q 'platform IOS'
+target/release/openipa prepare org.openipa.example.orbit
+vtool -show-build "$app/Score.ios.dylib" | grep -q MACCATALYST
+codesign --verify --deep --strict "$app"
+target/release/openipa prepare org.openipa.example.orbit
+echo 'Old library migration passed'
 test "$(ls -A "$OPENIPA_LIBRARY")" = org.openipa.example.orbit
 "${swift[@]}" -import-objc-header native/OpenIPA.h native/{Profile,Controls,Core,Game,Library}.swift tests/ImportQueue.swift \
     target/release/libopenipa.a -o "$temp/QueueCheck"
