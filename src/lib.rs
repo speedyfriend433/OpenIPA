@@ -165,3 +165,37 @@ pub fn request(action: &str, arg: &str, library: &Path) -> Result<String> {
         _ => bail!("Usage: openipa import FILE.ipa | list | launch BUNDLE_ID"),
     }
 }
+
+pub mod input;
+use std::ffi::{CStr, CString, c_char};
+
+/// # Safety
+/// All inputs must be valid NUL-terminated strings for the duration of this call.
+/// The returned buffer belongs to the caller and must be passed to oi_free once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn oi_request(
+    action: *const c_char,
+    arg: *const c_char,
+    root: *const c_char,
+) -> *mut c_char {
+    let result = std::panic::catch_unwind(|| unsafe {
+        request(
+            CStr::from_ptr(action).to_str()?,
+            CStr::from_ptr(arg).to_str()?,
+            Path::new(CStr::from_ptr(root).to_str()?),
+        )
+    });
+    let text = match result {
+        Ok(Ok(s)) => s,
+        Ok(Err(e)) => serde_json::json!({"error":format!("{e:#}")}).to_string(),
+        Err(_) => r#"{"error":"Unexpected importer failure"}"#.into(),
+    };
+    CString::new(text).unwrap_or_default().into_raw()
+}
+
+/// # Safety
+/// `ptr` must be a live buffer returned by oi_request.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn oi_free(ptr: *mut c_char) {
+    drop(unsafe { CString::from_raw(ptr) });
+}
