@@ -126,3 +126,9 @@ On 2026-12-13 a user confirmed that their team-signed Mac Catalyst build of Keyc
 Added a Rust exporter, a Finder reveal action and an explanation in Keychain diagnostics. Each export stages an independent Catalyst project with a fresh identifier and one app-specific Keychain group. Xcode manages signing. The launcher keeps the original installation and existing signed links intact.
 
 The integration test exports Orbit, builds the project without a developer account, compares the executable and embedded libraries, verifies a temporary ad hoc signature and checks the original installation. The windowed test also probes the exported product. Provisioning and Keychain behavior require testing the signed app with its developer team.
+
+## 0.2.9 · Mac Catalyst destination selection
+
+Removed an explicit macOS platform override that let Xcode offer two My Mac destinations. The plain macOS build lacked the Catalyst app ID entitlement even though the executable targeted Catalyst. OpenIPA now reports app ID entitlement errors separately from signing identity errors and keeps both checks.
+
+The export test selects My Mac without specifying a variant and checks the Catalyst product directory and iPad device family. The desktop workflow also launches the exported Orbit app and checks for a visible window.

@@ -84,13 +84,21 @@ pub fn inspect(path: &Path) -> Result<CatalystBuild> {
     .context("The Catalyst build failed signature verification")?;
     // Only the outer bundle should match this identifier. Frameworks can
     // have their own identifiers. The OS enforces provisioning at launch.
-    let requirement = format!(
-        r#"=anchor apple generic and identifier "{identifier}" and certificate leaf[subject.OU] = "{team}" and entitlement["com.apple.application-identifier"] exists and entitlement["application-identifier"] exists"#
-    );
-    run(Command::new("/usr/bin/codesign")
-        .args(["--verify", "--strict", "--test-requirement", &requirement])
-        .arg(&path))
-    .context("Check the Apple signing identity and Catalyst app ID entitlements in Xcode")?;
+    let verify_requirement = |requirement: &str| {
+        run(Command::new("/usr/bin/codesign")
+            .args(["--verify", "--strict", "--test-requirement", requirement])
+            .arg(&path))
+    };
+    verify_requirement(&format!(
+        r#"=anchor apple generic and identifier "{identifier}" and certificate leaf[subject.OU] = "{team}""#
+    ))
+    .context("Check that the Apple signing identity matches this team and bundle ID in Xcode")?;
+    // A copied executable can target Catalyst even when Xcode signed the
+    // wrapper for plain macOS. Check the wrapper separately from the binary.
+    verify_requirement(
+        r#"=entitlement["com.apple.application-identifier"] exists and entitlement["application-identifier"] exists"#,
+    )
+    .context("Missing Mac Catalyst app ID entitlements. Build for My Mac (Mac Catalyst) in Xcode and link the .app from Debug-maccatalyst. For older OpenIPA projects, remove the Supported Platforms override in Build Settings first")?;
     let name = field(&plist, "CFBundleDisplayName")
         .or_else(|_| field(&plist, "CFBundleName"))
         .unwrap_or(executable);

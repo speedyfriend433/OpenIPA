@@ -45,7 +45,6 @@ test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = org.op
 target/release/openipa suffix-id org.openipa.example.orbit
 test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = org.openipa.example.orbit.openipa.guest
 echo 'Old library migration and identifier preservation passed'
-scripts/test-export.sh "${1:-}"
 # Use only a generated sample and a temporary home for external launch tests.
 home="$temp/External Home"
 id=org.openipa.example.orbit
@@ -80,6 +79,7 @@ test "$(ls -A "$OPENIPA_LIBRARY")" = org.openipa.example.orbit
     target/release/libopenipa.a -o "$temp/External"
 "${swift[@]}" -import-objc-header native/OpenIPA.h native/{Profile,Controls}.swift tests/Launch.swift \
     target/release/libopenipa.a -o "$temp/Launch"
+scripts/test-export.sh "${1:-}" "$temp/Launch"
 "${swift[@]}" -import-objc-header native/OpenIPA.h native/{Profile,Controls,Core,Game}.swift tests/Drop.swift \
     target/release/libopenipa.a -o "$temp/Drop"
 if [[ ${1:-} == --windows ]]; then

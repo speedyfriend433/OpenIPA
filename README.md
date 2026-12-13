@@ -27,6 +27,8 @@ For a trusted build you have permission to repackage and sign, including its emb
 2. Select **My Mac (Mac Catalyst)** and press **⌘B**. Under **Products**, right-click **OpenIPAGuest.app** and choose **Show in Finder**.
 3. Drag that product into OpenIPA and press **Play** on the **Signed** entry. To see startup errors, run the same project in Xcode with **⌘R**.
 
+For a project exported by 0.2.8, Xcode may offer two Mac destinations with the same name. To keep the existing app ID, select the target, go to **Build Settings**, and delete the target's **Supported Platforms** override (`macosx`) so it inherits the iOS SDK defaults. Keep **Mac Catalyst** enabled. Rebuild and link the product under **Debug-maccatalyst**. The older product under **Debug** can contain a Catalyst executable inside a macOS-only wrapper.
+
 Each export creates a new bundle ID. Rebuild the same project to keep that identity. Xcode handles provisioning for the app's own Keychain group. Saves, publisher access groups and account sessions are not transferred. Apps that require the original identity, specific services or the original resource layout may still fail. The export preserves the compiled executable and libraries and cannot change how the app requests Keychain access.
 
 The CLI equivalent is `target/release/openipa export-project BUNDLE_ID`. Set `OPENIPA_PROJECTS` to choose an output folder outside the installed app library.

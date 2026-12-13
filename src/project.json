@@ -58,7 +58,7 @@
         "INFOPLIST_FILE": "Guest.plist",
         "INFOPLIST_EXPAND_BUILD_SETTINGS": "YES",
         "ENABLE_DEBUG_DYLIB": "NO",
-        "SUPPORTED_PLATFORMS": "macosx",
+        "SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD": "NO",
         "COPY_PHASE_STRIP": "NO",
         "STRIP_INSTALLED_PRODUCT": "NO"
       },
@@ -101,7 +101,7 @@
         "INFOPLIST_FILE": "Guest.plist",
         "INFOPLIST_EXPAND_BUILD_SETTINGS": "YES",
         "ENABLE_DEBUG_DYLIB": "NO",
-        "SUPPORTED_PLATFORMS": "macosx",
+        "SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD": "NO",
         "COPY_PHASE_STRIP": "NO",
         "STRIP_INSTALLED_PRODUCT": "NO"
       },
