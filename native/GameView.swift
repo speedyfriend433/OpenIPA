@@ -6,6 +6,7 @@ struct GameView: View {
     let requestPlayCover: () -> Void
     @ViewState private var profile: Profile
     @ViewState private var confirmIdentifier = false
+    @ViewState private var confirmDirectLaunch = false
     @ViewState private var confirmRemoval = false
 
     init(game: Game, library: Library, requestPlayCover: @escaping () -> Void) {
@@ -44,6 +45,9 @@ struct GameView: View {
                         .disabled(library.preparing || library.diagnosing)
                     Menu("Options", systemImage: "ellipsis.circle") {
                         Button("Open in PlayCover…", systemImage: "arrow.up.forward.app", action: requestPlayCover)
+                        Button("Launch PlayCover Copy Directly…", systemImage: "play") {
+                            confirmDirectLaunch = true
+                        }
                         if external {
                             Button("Use OpenIPA Copy for Play", systemImage: "arrow.uturn.backward") {
                                 library.useOpenIPA(game)
@@ -94,6 +98,12 @@ struct GameView: View {
         }
         .onChange(of: profile.enabled) { if !profile.enabled { library.controls.stop() } }
         .onChange(of: try? JSONEncoder().encode(profile)) { profile.save(game.id) }
+        .alert("Launch the PlayCover copy directly?", isPresented: $confirmDirectLaunch) {
+            Button("Cancel", role: .cancel) {}
+            Button("Launch Directly") { library.launch(game, profile: profile, choice: .directCopy) }
+        } message: {
+            Text("This asks macOS to open \(game.name) without PlayCover’s startup steps. If it fails, choose Open in PlayCover… and start the game there.")
+        }
         .alert(game.usesSuffix ? "Use the legacy identifier prefix?" : "Use an identifier suffix?", isPresented: $confirmIdentifier) {
             Button("Cancel", role: .cancel) {}
             Button("Apply") { library.changeIdentifier(game) }

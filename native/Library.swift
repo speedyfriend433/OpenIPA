@@ -11,6 +11,7 @@ enum LaunchWait {
     }
 
     static func run<Value: Sendable>(for limit: Duration, message: String,
+                                     running: (@MainActor () -> Value?)? = nil,
                                      operation: @escaping @MainActor () async throws -> Value) async throws -> Value {
         try Task.checkCancellation()
         let (stream, continuation) = AsyncThrowingStream<Value, Error>.makeStream()
@@ -25,9 +26,23 @@ enum LaunchWait {
             try await Task.sleep(for: limit)
             continuation.finish(throwing: Timeout(message: message))
         }
+        // Launch Services can publish a running app before it replies to openApplication.
+        // This observer never issues a second open request.
+        let observer = Task {
+            guard let running else { return }
+            while !Task.isCancelled {
+                try await Task.sleep(for: .milliseconds(250))
+                if let value = running() {
+                    continuation.yield(value)
+                    continuation.finish()
+                    return
+                }
+            }
+        }
         defer {
             work.cancel()
             timer.cancel()
+            observer.cancel()
             continuation.finish()
         }
         for try await value in stream {
@@ -175,10 +190,20 @@ final class Library {
         return URL(filePath: path, directoryHint: .isDirectory)
     }
 
-    private func requestOpen(_ url: URL, name: String, config: NSWorkspace.OpenConfiguration) async throws -> NSRunningApplication {
-        launchStatus = "Waiting for macOS to open \(name)…"
-        return try await LaunchWait.run(for: .seconds(30), message: "macOS did not confirm the launch of \(name) within 30 seconds. Check whether it opened before retrying.") {
+    private func requestOpen(_ url: URL, identifier: String, target: String, config: NSWorkspace.OpenConfiguration) async throws -> NSRunningApplication {
+        launchStatus = "Waiting for macOS to open \(target)…"
+        let message = "macOS didn’t confirm startup for \(target) within 30 seconds. No matching, fully launched app was detected. Check for an open window before retrying."
+        return try await LaunchWait.run(for: .seconds(30), message: message, running: {
+            Self.runningCopy(url, identifier: identifier)
+        }) {
             try await NSWorkspace.shared.openApplication(at: url, configuration: config)
+        }
+    }
+
+    static func runningCopy(_ url: URL, identifier: String) -> NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first {
+            !$0.isTerminated && $0.isFinishedLaunching && $0.bundleIdentifier == identifier &&
+            matchesExecutable(url, executable: $0.executableURL)
         }
     }
 
@@ -202,7 +227,7 @@ final class Library {
                 error = "PlayCover is unavailable. Open PlayCover and start \(game.name), then try again."
                 return
             }
-            _ = try await requestOpen(launcher, name: "PlayCover", config: .init())
+            _ = try await requestOpen(launcher, identifier: "io.playcover.PlayCover", target: "the PlayCover launcher", config: .init())
         }
         launchStatus = "Start \(game.name) inside PlayCover. OpenIPA will check the running game."
         for _ in 0..<480 {
@@ -270,7 +295,8 @@ final class Library {
         config.createsNewApplicationInstance = !running.isEmpty && !running.contains {
             Self.matches(url, bundle: $0.bundleURL, executable: $0.executableURL)
         }
-        let app = try await requestOpen(url, name: name, config: config)
+        let target = external ? "the PlayCover copy of \(name) directly" : "the OpenIPA copy of \(name)"
+        let app = try await requestOpen(url, identifier: identifier, target: target, config: config)
         for _ in 0..<20 {
             if app.isTerminated || (app.bundleIdentifier != nil && (app.executableURL != nil || (!external && app.bundleURL != nil))) {
                 break

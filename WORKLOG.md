@@ -106,3 +106,9 @@ An external launch could leave the launcher showing Preparing indefinitely. Veri
 Open in PlayCover lets the user start the game in PlayCover itself. The launcher checks the signed installation and compares the running executable to the verified copy, including through a shortcut. Open & Remember saves a preference per game after those checks. Direct launch remains available.
 
 Tests simulate a missing reply, a late completion, cancellation and retry. The desktop fixture checks recognition of an already running sample, persistence and reset without installing PlayCover. These tests do not establish compatibility with any third-party game.
+
+## 0.2.6 · Standalone storage experiment and launch confirmation
+
+Added a source-level storage sample for developers. The imported test app uses an in-memory key and disposable records to check encrypted persistence, updates, deletion and rejection of modified or mismatched data. This is independent of the existing synthetic system Keychain test. The launcher does not redirect Keychain operations.
+
+Separated direct launch from the PlayCover handoff. Timeout messages identify the target. A matching running app can now confirm a launch if the macOS open callback is delayed. The desktop test simulates the missing reply and checks that another installation or identifier cannot satisfy the request.

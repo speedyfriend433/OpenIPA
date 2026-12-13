@@ -97,16 +97,31 @@ For an exact weak reference to the iOS MarketplaceKit framework, OpenIPA uses th
 
 Mac Catalyst apps use the data protection Keychain, whose access groups come from the app's signing entitlements. OpenIPA's local ad hoc signature does not provide a provisioned group. Switching identifier formats cannot grant access. An app that requires this capability at startup may need a developer-provisioned Mac build. A generic write failure does not establish the precise system error. See Apple's [Mac Keychain overview](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains) and [provisioning profile guide](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles).
 
+### Standalone storage for apps you develop
+
+If you control the source, you can include [OpenIPAStore.swift](guest/OpenIPAStore.swift) in a sandboxed app. This optional Swift actor stores a small dictionary of app-owned data in Application Support. It uses [CryptoKit AES-GCM](https://developer.apple.com/documentation/cryptokit/aes/gcm) and authenticates the file format version and the current bundle ID. Use one instance per app and file. For example, given an existing 256-bit CryptoKit `SymmetricKey` supplied by your app, you can write and read a preference.
+
+```swift
+let store = try OpenIPAStore(key: appKey)
+try await store.set(Data("blue".utf8), for: "theme")
+let theme = try await store.value(for: "theme")
+try await store.set(nil, for: "theme")
+```
+
+The app must manage the key separately and supply it again on each launch. Losing the key makes the file unreadable. Never embed a shared key in the app or store it alongside the data. The [test app](tests/StandaloneStore.swift) uses a random key in memory and temporary synthetic data. It exercises reopening, updates, deletion, a different bundle ID, the wrong key and file tampering after IPA import. Run `scripts/test.sh` to reproduce the test.
+
+This sample has no access to system Keychain items. It requires explicit calls in the app's source and cannot fix Keychain calls in a prebuilt IPA.
+
 ### Launch an existing PlayCover copy
 
 If the game is installed in both launchers, select it in OpenIPA and choose **… → Open in PlayCover…**. The same action is available from startup diagnostics.
 
 - Choose **Open PlayCover** and start the game inside PlayCover. OpenIPA waits up to two minutes for the running game. If it's already running, OpenIPA checks it immediately.
 - **Open & Remember** also makes **Play via PlayCover** the default for this game once the running installation is verified. Choose **… → Use OpenIPA Copy for Play** to switch back.
-- **Launch Copy Directly** asks macOS to open the external game without [PlayCover's startup steps](https://github.com/PlayCover/PlayCover/blob/3.1.0/PlayCover/Model/PlayApp.swift#L35-L90). Some games need those steps.
+- The separate **… → Launch PlayCover Copy Directly…** command asks macOS to open the external game without [PlayCover's startup steps](https://github.com/PlayCover/PlayCover/blob/3.1.0/PlayCover/Model/PlayApp.swift#L35-L90). Some games need those steps.
 
 OpenIPA checks the original identifier, verifies the signature of `~/Library/Containers/io.playcover.PlayCover/Applications/<original-id>.app` and matches the running executable, including through PlayCover's shortcut. Only launch copies you trust. Signature verification alone cannot establish the publisher of an ad hoc signed app. The CLI command `target/release/openipa playcover-path BUNDLE_ID` checks the installation without launching.
 
-The status bar identifies the current step. OpenIPA waits up to 90 seconds for external verification and 30 seconds for macOS to acknowledge an open request. **Stop Waiting** releases the launcher. A pending macOS request may still open a window, but its late reply cannot enable mapping or change your preference.
+The status bar identifies the current step and target. OpenIPA waits up to 90 seconds for external verification and 30 seconds for macOS to acknowledge an open request. While waiting, it also checks for a fully launched process with the expected identifier and executable. **Stop Waiting** releases the launcher. A pending macOS request may still open a window, but its late reply cannot enable mapping or change your preference.
 
 **Map controls** applies the selected game's OpenIPA layout. If actions fire twice, disable mapping in one launcher. Diagnostics, compatibility updates and Trash still apply only to the OpenIPA copy. OpenIPA does not bundle [PlayTools](https://github.com/PlayCover/PlayTools), replace Keychain calls or transfer saves. If the game also fails in PlayCover itself, the handoff cannot fix that failure.

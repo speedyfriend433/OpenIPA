@@ -59,11 +59,27 @@ check closed
 check ready
 echo 'Bundled library startup trace and identifier round trip passed'
 
+# A source-integrated sample with an ephemeral, in-memory key and synthetic data.
+id=org.openipa.example.standalone-store
+plutil -replace CFBundleIdentifier -string "$id" "$app/Info.plist"
+rm "$app/Feature.dylib"
+(
+    if [[ -n ${IOS_DEVELOPER_DIR:-} ]]; then export DEVELOPER_DIR="$IOS_DEVELOPER_DIR"; fi
+    xcrun --sdk iphoneos swiftc -target arm64-apple-ios16.0 -parse-as-library -swift-version 6 \
+        -module-cache-path "$PWD/target/ios-cache" guest/OpenIPAStore.swift tests/StandaloneStore.swift -o "$app/Probe"
+)
+(cd "$temp" && /usr/bin/zip -qr Store.ipa Payload)
+"$cli" import "$temp/Store.ipa"
+if [[ $mode != --windows ]]; then codesign -fs - "$OPENIPA_LIBRARY/$id/Game.app"; fi
+report=$("$cli" diagnose "$id")
+echo "$report"
+grep -Fq 'Standalone encrypted storage checks passed' <<< "$report"
+grep -Fq 'exit code 0' <<< "$report"
+
 # Only the disposable hosted desktop runs the synthetic Keychain write.
 if [[ $mode == --windows && ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
     id=org.openipa.example.write-test
     plutil -replace CFBundleIdentifier -string "$id" "$app/Info.plist"
-    rm "$app/Feature.dylib"
     xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 -fobjc-arc \
         -framework Foundation -framework Security tests/Keychain.m -o "$app/Probe"
     (cd "$temp" && /usr/bin/zip -qr Keychain.ipa Payload)

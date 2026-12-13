@@ -44,6 +44,16 @@ struct External {
                 library.reload()
                 precondition(library.games == [game])
                 print("Verified visible external Orbit window and unchanged OpenIPA selection")
+                precondition(Library.runningCopy(game.url, identifier: game.id) == nil)
+                precondition(Library.runningCopy(expected, identifier: game.bundleIdentifier) == nil)
+                let found = try await LaunchWait.run(for: .seconds(3), message: "Missed the running app", running: {
+                    Library.runningCopy(expected, identifier: game.id)
+                }) {
+                    try await Task.sleep(for: .seconds(10))
+                    fatalError("The process observer should have won")
+                }
+                precondition(found.processIdentifier == app.processIdentifier)
+                print("Missing open reply recovered by matching the running executable and identifier")
                 library.launch(game, profile: Profile(), choice: .rememberPlayCover)
                 try await waitForIdle(library)
                 let restored = Library(root: root, preferences: defaults)

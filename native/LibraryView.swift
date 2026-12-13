@@ -97,12 +97,9 @@ struct LibraryView: View {
                     library.launch(game, profile: Profile.load(game.id), choice: .rememberPlayCover)
                 }
             }
-            Button("Launch Copy Directly") {
-                library.launch(game, profile: Profile.load(game.id), choice: .directCopy)
-            }
             Button("Cancel", role: .cancel) {}
         } message: { game in
-            Text("Start \(game.name) inside PlayCover to use its setup and saves. OpenIPA will wait for the game and apply your control layout if enabled. Choose Open & Remember to use PlayCover for future launches. Direct launch skips PlayCover’s setup.")
+            Text("Start \(game.name) inside PlayCover to use its setup and saves. OpenIPA will wait for the game and apply your control layout if enabled. Choose Open & Remember to use PlayCover for future launches.")
         }
         .onChange(of: library.diagnostic) { showReport = library.diagnostic != nil }
         .sheet(isPresented: $showReport, onDismiss: {
