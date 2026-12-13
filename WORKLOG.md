@@ -82,3 +82,5 @@ The [0.2.2 desktop test](https://github.com/speedyfriend433/OpenIPA/actions/runs
 ### Keychain diagnostics
 
 A guest reported a failed Keychain write during startup. The report now distinguishes that error from a missing library and explains the limits of ad hoc signing. A separate disposable CI fixture attempts to add a synthetic test value under a fresh ID, reports its status and removes the item if successful. OpenIPA does not run the fixture on users' computers or read Keychain contents.
+
+The [hosted test](https://github.com/speedyfriend433/OpenIPA/actions/runs/49078612056) returned `errSecMissingEntitlement` (-34018) from the sample's Keychain write. This identifies a limitation of the sample's signing configuration. A guest exception without an OSStatus alone cannot establish the same cause. Later in the same run, the two dropped files arrived in a different order. The UI test now explicitly selects Orbit before exercising Play.

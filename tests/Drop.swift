@@ -98,7 +98,9 @@ final class Drop: NSView, NSDraggingSource {
     }
 
     private static func find(_ identifier: String, in element: AXUIElement, depth: Int = 0) -> AXUIElement? {
-        if attribute(element, kAXIdentifierAttribute) as? String == identifier { return element }
+        if attribute(element, kAXIdentifierAttribute) as? String == identifier ||
+            (attribute(element, kAXRoleAttribute) as? String == kAXStaticTextRole &&
+             attribute(element, kAXValueAttribute) as? String == identifier) { return element }
         guard depth < 24, let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] else { return nil }
         for child in children {
             if let match = find(identifier, in: child, depth: depth + 1) { return match }
@@ -122,6 +124,28 @@ final class Drop: NSView, NSDraggingSource {
             fatalError("Cannot press \(identifier)")
         }
         try await Task.sleep(for: .milliseconds(500))
+        // AppKit can deliver the two dropped URLs in either order. Select
+        // the game in the sidebar if the editor was imported last.
+        if find(orbit.bundleIdentifier, in: launcherAX) == nil {
+            guard let label = find(orbit.name, in: launcherAX),
+                  let origin = attribute(label, kAXPositionAttribute),
+                  let size = attribute(label, kAXSizeAttribute) else { fatalError("Orbit row missing") }
+            var point = CGPoint.zero
+            var extent = CGSize.zero
+            guard AXValueGetValue(origin as! AXValue, .cgPoint, &point),
+                  AXValueGetValue(size as! AXValue, .cgSize, &extent) else { fatalError("No Orbit row frame") }
+            point.x += extent.width / 2
+            point.y += extent.height / 2
+            launcher.activate()
+            try await Task.sleep(for: .milliseconds(200))
+            for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+                CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point,
+                        mouseButton: .left)?.post(tap: .cghidEventTap)
+                try await Task.sleep(for: .milliseconds(80))
+            }
+            try await Task.sleep(for: .milliseconds(400))
+        }
+        precondition(find(orbit.bundleIdentifier, in: launcherAX) != nil, "Orbit is not selected")
         if let toggle = find("openipa.mapping", in: launcherAX),
            (attribute(toggle, kAXValueAttribute) as? NSNumber)?.boolValue == true {
             print("Control mapping was already enabled")
