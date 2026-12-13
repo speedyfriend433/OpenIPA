@@ -44,21 +44,11 @@ final class Controls {
     }
 
     private func tick(_ pid: pid_t, _ profile: Profile) {
-        let pad = GCController.controllers().first?.extendedGamepad
-        let buttons = [
-            held(49) || pad?.buttonA.isPressed == true,
-            held(14) || pad?.buttonB.isPressed == true,
-            held(12) || pad?.buttonX.isPressed == true,
-            held(15) || pad?.buttonY.isPressed == true,
-            held(3) || pad?.leftShoulder.isPressed == true,
-            CGEventSource.buttonState(.combinedSessionState, button: .right) || pad?.rightShoulder.isPressed == true
-        ]
-        var mask: UInt32 = 0
-        for (index, pressed) in buttons.enumerated() where pressed { mask |= 1 << index }
-        let x = Double((pad?.leftThumbstick.xAxis.value ?? 0) + (pad?.dpad.xAxis.value ?? 0))
-        let y = Double((pad?.leftThumbstick.yAxis.value ?? 0) + (pad?.dpad.yAxis.value ?? 0))
-        let axis = OIPoint(x: x + (held(2) ? 1 : 0) - (held(0) ? 1 : 0),
-                           y: -y + (held(1) ? 1 : 0) - (held(13) ? 1 : 0))
+        let (mask, axis) = Self.sample(
+            pad: GCController.controllers().first(where: { $0.extendedGamepad != nil })?.extendedGamepad,
+            rightClick: CGEventSource.buttonState(.combinedSessionState, button: .right),
+            held: held
+        )
         if state.owner == 0 {
             guard mask != 0 || hypot(axis.x, axis.y) > 0.18,
                   let area = Self.contentFrame(pid, inset: profile.topInset) else { return }
@@ -69,6 +59,24 @@ final class Controls {
         send(pid)
     }
 
+    static func sample(pad: GCExtendedGamepad?, rightClick: Bool, held: (CGKeyCode) -> Bool) -> (UInt32, OIPoint) {
+        let buttons = [
+            held(49) || pad?.buttonA.isPressed == true,
+            held(14) || pad?.buttonB.isPressed == true,
+            held(12) || pad?.buttonX.isPressed == true,
+            held(15) || pad?.buttonY.isPressed == true,
+            held(3) || pad?.leftShoulder.isPressed == true,
+            rightClick || pad?.rightShoulder.isPressed == true
+        ]
+        var mask: UInt32 = 0
+        for (index, pressed) in buttons.enumerated() where pressed { mask |= 1 << index }
+        let x = Double((pad?.leftThumbstick.xAxis.value ?? 0) + (pad?.dpad.xAxis.value ?? 0))
+        let y = Double((pad?.leftThumbstick.yAxis.value ?? 0) + (pad?.dpad.yAxis.value ?? 0))
+        let axis = OIPoint(x: x + (held(2) ? 1 : 0) - (held(0) ? 1 : 0),
+                           y: -y + (held(1) ? 1 : 0) - (held(13) ? 1 : 0))
+        return (mask, axis)
+    }
+
     private func release(_ pid: pid_t) {
         guard state.owner != 0 else { return }
         state = oi_step(state, 0, OIPoint(), points, OIPoint())
@@ -76,22 +84,26 @@ final class Controls {
     }
 
     private func send(_ pid: pid_t) {
+        Self.event(for: state, frame: frame)?.postToPid(pid)
+    }
+
+    static func event(for state: OIPointer, frame: CGRect) -> CGEvent? {
         let type: CGEventType
         switch state.event {
         case 1: type = .leftMouseDown
         case 2: type = .leftMouseDragged
         case 3: type = .leftMouseUp
-        default: return
+        default: return nil
         }
         let position = CGPoint(x: frame.minX + frame.width * state.at.x,
                                y: frame.minY + frame.height * state.at.y)
         let event = CGEvent(mouseEventSource: nil, mouseType: type,
                             mouseCursorPosition: position, mouseButton: .left)
         event?.setIntegerValueField(.mouseEventClickState, value: 1)
-        event?.postToPid(pid)
+        return event
     }
 
-    private static func contentFrame(_ pid: pid_t, inset: Double) -> CGRect? {
+    static func contentFrame(_ pid: pid_t, inset: Double) -> CGRect? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.1)
         var window: CFTypeRef?

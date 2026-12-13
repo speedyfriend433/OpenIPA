@@ -2,6 +2,8 @@
 #import <UIKit/UIKit.h>
 #import <GameController/GameController.h>
 
+extern int orbit_position(int score);
+
 @interface Orbit : UIViewController
 @property(nonatomic,strong) UIButton *target;
 @property(nonatomic,strong) UILabel *score;
@@ -33,12 +35,15 @@
     self.score.frame = CGRectMake(0, 44, size.width, 44);
     CGFloat x[] = {.5, .25, .75, .5, .75, .25};
     CGFloat y[] = {.5, .75, .25, .75, .75, .25};
-    NSInteger i = self.hits % 6;
+    NSInteger i = orbit_position((int)self.hits);
     self.target.frame = CGRectMake(x[i]*size.width-44, y[i]*size.height-44, 88, 88);
 }
 - (void)hit {
     self.score.text = [NSString stringWithFormat:@"Orbit   /   %ld stars", (long)++self.hits];
     [self.view setNeedsLayout];
+    if (self.hits == 6 && [NSProcessInfo.processInfo.arguments containsObject:@"--test-controls"]) {
+        self.view.window.windowScene.title = @"Six stars";
+    }
 }
 @end
 
@@ -65,6 +70,7 @@
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc == 2 && !strcmp(argv[1], "--probe")) {
+            if (orbit_position(7) != 1) return 1;
             printf("%s %s %s\n", class_getName(Orbit.superclass), class_getName(GCController.class),
                    NSBundle.mainBundle.bundleIdentifier.UTF8String);
             return 0;
