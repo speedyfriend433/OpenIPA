@@ -1,0 +1,75 @@
+# OpenIPA
+
+An experimental Apple silicon launcher for unencrypted arm64 iOS apps and games. Rust handles IPA import, Mach-O validation, the local library and the single-pointer control engine. A SwiftUI shell uses AppKit, GameController and Quartz for the Mac interface and hardware input.
+
+## Try it
+
+Use an Apple silicon Mac running macOS 15 or newer. Install Apple's Command Line Tools for the platform tools used at import time. Building from source also requires stable Rust with Cargo and Swift 6.2 or newer. The sample game needs full Xcode with the iPhoneOS SDK.
+
+```sh
+git clone https://github.com/speedyfriend433/OpenIPA.git
+cd OpenIPA
+scripts/build.sh --example
+open dist/OpenIPA.app
+```
+
+Drag one or more trusted **.ipa** files from Finder onto the OpenIPA window. Release when the **Drop to install IPAs** overlay appears. Installation starts automatically. You can drop another batch while an installation is running. Unrelated files are ignored in mixed drops, and failures are reported after the queue finishes. OpenIPA selects the last successful installation. Press **Play** to launch it.
+
+Choose **Try Orbit** in an empty library to use the bundled sample. You can also use **Import IPA** (⌘O) and select **target/example/Orbit.ipa**. Orbit is a small UIKit game included as source. Click the star to move it. For a launcher without the bundled sample, run `scripts/build.sh` without arguments. The launcher and imported builds are ad hoc signed locally. The project does not ship a notarized installer.
+
+Only import trusted builds you have permission to run. Imported apps execute native code. The importer creates a separate copy, changes its bundle identifier, targets Mac Catalyst and signs it with App Sandbox and outgoing network access. The source IPA stays untouched. Installed copies live in `~/Library/Application Support/OpenIPA/Apps`. Use the game's menu to reveal the copy or move it to the Trash.
+
+### Updating from early builds
+
+Quit the old OpenIPA, open the current build and press **Play**. The launcher checks installations created before loose dynamic libraries were supported. If needed, it adapts a staged copy, verifies signatures and swaps in the repaired app. It preserves the game identifier, preferences and saved layout. Reimporting is unnecessary. The first launch after updating may take longer for a large app.
+
+## Map controls
+
+Leave **Map controls** off to use standard Mac pointer input and the game's built-in keyboard or controller support. To map taps and movement, enable it, choose an action, then click a target on the grid or adjust its sliders. The map represents the game window's content. Set the title bar height to zero in full screen. Each app has its own saved layout.
+
+Press **Play** to apply the layout and keep OpenIPA open. Mapped controls require macOS Accessibility access for OpenIPA. If prompted, review that permission in System Settings → Privacy & Security → Accessibility. The mapper reads the listed keys only while the selected game is active. Mapped clicks move the system pointer. Keep the target area visible. It does not suppress the game's native input, so disable mapping if actions fire twice.
+
+| Keyboard or mouse | Extended gamepad | Default Orbit target |
+| --- | --- | --- |
+| Space | A | Center |
+| E | B | Lower left |
+| Q | X | Upper right |
+| R | Y | Lower center |
+| F | Left shoulder | Lower right |
+| Right click | Right shoulder | Upper left |
+| WASD | Left stick or D-pad | Drag from the stick origin |
+| Left click and drag | | Direct pointer |
+
+Try the six actions in order in Orbit. Hold a key to hold the pointer down. Buttons take priority over movement and the stick resumes when released. One pointer is supported, so simultaneous multi-touch gestures are unavailable.
+
+## Compatibility
+
+- The importer checks for an arm64 iOS device executable, rejects encrypted executables and processes embedded frameworks and loose dynamic libraries. It skips app extensions, Watch apps, App Clips and provisioning profiles.
+- Simulator builds, encrypted App Store binaries, packages with symbolic links, archives larger than 32 GiB unpacked and archives with more than 250,000 entries are unsupported.
+- Games may depend on unavailable hardware, frameworks, signing entitlements, online services, their original identifier or multi-touch. A successful import cannot guarantee launch or gameplay. No third-party compatibility list has been verified.
+- Game code runs through the system's Catalyst runtime. Rust is used for the host logic. Game frame rates have not been benchmarked.
+
+## Development
+
+```sh
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+scripts/test.sh
+scripts/test.sh --windows
+```
+
+The first integration command builds the launcher, Orbit and a SwiftUI iOS text editor called Scratchpad. It imports Orbit into a temporary library, checks its embedded framework and signatures, and tests input with a GameController snapshot. The windowed run also opens all three apps in a logged-in desktop session and checks for normal on-screen windows. It exercises the polling loop with simulated button states and a GameController snapshot against Orbit when the test process has Accessibility access. A skip in the logs means live input delivery was unverified.
+
+To try the SwiftUI sample separately, run `scripts/scratchpad.sh` and drag `target/scratchpad/Scratchpad.ipa` into OpenIPA. The batch tests mix both apps with damaged and duplicate files. A separate AppKit drag test is restricted to GitHub-hosted macOS runners.
+
+To select an iPhone SDK separately from the active Mac toolchain, set `IOS_DEVELOPER_DIR` for the test script or `DEVELOPER_DIR` for the example script to the Xcode Developer directory.
+
+The Rust command line tool shares the library by default. Override its root with `OPENIPA_LIBRARY`. It launches with native input. Use the Mac app for mapping.
+
+```sh
+target/release/openipa import target/example/Orbit.ipa
+target/release/openipa list
+target/release/openipa launch org.openipa.example.orbit
+```
+
+See the [work log](WORKLOG.md), [commit history](https://github.com/speedyfriend433/OpenIPA/commits/main/) and [Mac builds](https://github.com/speedyfriend433/OpenIPA/actions/workflows/mac.yml). Released under the [MIT license](LICENSE).

@@ -1,0 +1,38 @@
+# Development log
+
+## 2026-12-13 · First Apple silicon build
+
+- Started a Rust library, CLI and static library with a C interface for the Mac client.
+- Built Orbit from Objective-C sources for the iPhoneOS device SDK. The sample is a touch game with a six-position target and a small embedded dynamic framework.
+- Added staged IPA import with path and size checks, arm64 slice selection, iOS deployment-target parsing, Catalyst conversion and sandboxed ad hoc signing. Each install is committed to the library only after signature checks pass.
+- Built the native SwiftUI library, launch flow, layout editor, application-specific preferences and Trash action.
+- Connected foreground input to the Rust pointer engine. It supports six mapped actions, keyboard movement, D-pad, analog dead zone and release on focus loss.
+- Published source history and an Apple silicon build workflow. The [first windowed run](https://github.com/speedyfriend433/OpenIPA/actions/runs/49073244577) verified both the launcher and an imported UIKit game on macOS 26.
+
+### Verification
+
+Local checks covered formatting, Clippy with warnings denied, Rust unit tests, Swift bridge calls, GameController snapshots, Quartz event positions, a device IPA with an embedded framework, strict signature validation and duplicate rejection.
+
+Six additional malformed archive checks covered parent paths, multiple payload apps, symbolic links, missing payload, missing executable and invalid executable data. Each failed before installation and left an empty temporary library. Import preserved the sample IPA's SHA-256 digest. The local ZIP was expanded into a temporary directory and its launcher signature verified.
+
+### Input delivery
+
+The [first live input check](https://github.com/speedyfriend433/OpenIPA/actions/runs/49073460337) failed to confirm six hits when posting events directly to the guest process. The mapper now checks the foreground process and target ownership on button down and sends the gesture through WindowServer. Orbit reports the score after each hit when launched in test mode. This separates input construction from UIKit delivery and identifies individual misses.
+
+The [WindowServer run](https://github.com/speedyfriend433/OpenIPA/actions/runs/49073696367) verified all six score changes in a live UIKit window after the routing change. The launcher now includes a **Try Orbit** action in builds created with `--example`. Orbit goes through the same import path as other IPAs.
+
+The [polling test](https://github.com/speedyfriend433/OpenIPA/actions/runs/49073886210) confirmed six score changes and a held stick drag through the live mapper. The test uses simulated key and mouse button states and a GameController snapshot. It does not exercise a physical gamepad.
+
+### Finder imports
+
+- Added a window-wide drop target with a visible drop overlay. Multi-file drops and the file picker share a serial import queue. A second batch can arrive while the first is running.
+- Added Scratchpad, a native SwiftUI iOS text editor, as a second independent device IPA.
+- Verified that mixed file types, uppercase extensions, spaces, duplicate apps and an invalid archive do not prevent valid files from installing. The queue selects the last successful app.
+
+The [desktop import test](https://github.com/speedyfriend433/OpenIPA/actions/runs/49074114831) delivered two file URLs from an AppKit drag source into the release launcher. The test confirmed both library entries and verified that the SwiftUI app and UIKit game each opened a window.
+
+### Loose dynamic libraries
+
+An early importer handled the main executable and the Frameworks directory but missed dynamic libraries loaded next to the executable. The updated importer also converts loose dylibs. Play checks older installations and stages the conversion, verifies the signed copy and performs an atomic directory swap. The test game now depends on both an embedded framework and a separate library addressed through `@executable_path`. The integration test recreates an old install, upgrades it twice and checks the resulting platform and signature.
+
+The [full migration run](https://github.com/speedyfriend433/OpenIPA/actions/runs/49074433102) passed. It launched the upgraded game, verified six mapped hits and a held drag, opened Scratchpad, and confirmed a two-file AppKit drop into the launcher.
