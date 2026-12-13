@@ -20,7 +20,7 @@ struct LibraryView: View {
                                 .resizable().frame(width: 34, height: 34).accessibilityHidden(true)
                             VStack(alignment: .leading) {
                                 Text(game.name).font(.headline).lineLimit(1)
-                                Text(game.version).font(.caption).foregroundStyle(.secondary)
+                                Text(game.linked == nil ? game.version : "Signed · " + game.version).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                         .padding(.vertical, 3)
@@ -31,12 +31,15 @@ struct LibraryView: View {
             .searchable(text: $search, prompt: "Search apps")
             .navigationSplitViewColumnWidth(min: 190, ideal: 224, max: 320)
             .safeAreaInset(edge: .bottom) {
-                Button("Import IPA…", systemImage: "plus.circle", action: library.choose)
-                    .disabled(library.busy).controlSize(.large).padding()
+                VStack(spacing: 8) {
+                    Button("Import IPA…", systemImage: "plus.circle", action: library.choose)
+                        .controlSize(.large)
+                    Button("Link Signed Build…", systemImage: "link", action: library.chooseBuild)
+                }.disabled(library.busy || library.preparing).padding()
             }
         } detail: {
             if let file = library.installing {
-                ProgressView("Installing \(file)…").padding()
+                ProgressView(file.lowercased().hasSuffix(".app") ? "Checking \(file)…" : "Installing \(file)…").padding()
             } else if let game = library.selected {
                 GameView(game: game, library: library) {
                     playCoverGame = game
@@ -47,7 +50,7 @@ struct LibraryView: View {
                     Label("Your iOS library", systemImage: "square.stack.3d.up.fill")
                         .symbolRenderingMode(.hierarchical).foregroundStyle(.teal)
                 } description: {
-                    Text("Drop trusted, unencrypted .ipa files here from Finder to install them.")
+                    Text("Drop a trusted, unencrypted IPA or link your signed Mac Catalyst app.")
                         .frame(maxWidth: 330)
                 } actions: {
                     if let demo = Bundle.main.url(forResource: "Orbit", withExtension: "ipa") {
@@ -71,7 +74,7 @@ struct LibraryView: View {
                     .fill(.regularMaterial)
                     .strokeBorder(.teal, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
                     .overlay {
-                        Label("Drop to install IPAs", systemImage: "square.and.arrow.down.fill")
+                        Label("Drop to install IPAs or link signed apps", systemImage: "square.and.arrow.down.fill")
                             .font(.title.bold()).foregroundStyle(.primary)
                     }
                     .padding(14).allowsHitTesting(false)

@@ -112,3 +112,9 @@ Tests simulate a missing reply, a late completion, cancellation and retry. The d
 Added a source-level storage sample for developers. The imported test app uses an in-memory key and disposable records to check encrypted persistence, updates, deletion and rejection of modified or mismatched data. This is independent of the existing synthetic system Keychain test. The launcher does not redirect Keychain operations.
 
 Separated direct launch from the PlayCover handoff. Timeout messages identify the target. A matching running app can now confirm a launch if the macOS open callback is delayed. The desktop test simulates the missing reply and checks that another installation or identifier cannot satisfy the request.
+
+## 0.2.7 · Team-signed Mac Catalyst builds
+
+Link Signed Build and Finder drops accept signed Catalyst products in place. They have distinct library identities and control layouts, even when an imported IPA uses the same original ID. The Rust check verifies platform and signing metadata before linking and before launch. Linked entries cannot enter IPA repair, identifier changes, diagnostics or Trash.
+
+The KeychainCheck Xcode project includes an opt-in round trip for a fresh synthetic item in its own access group. Automated builds compile the sample without a development account, verify rejection of an ad hoc signature and test stale link handling. A successful team-signed Keychain round trip requires a developer's provisioned build and remains unverified.

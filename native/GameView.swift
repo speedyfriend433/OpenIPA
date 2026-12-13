@@ -33,7 +33,7 @@ struct GameView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(game.name).font(.largeTitle.bold()).lineLimit(2)
                         Text(external ? game.id : game.bundleIdentifier).foregroundStyle(.secondary).textSelection(.enabled)
-                        Text(external ? "PlayCover copy · Separate saves" : "OpenIPA copy · Compatibility revision \(game.layout)")
+                        Text(game.linked.map { "Signed Catalyst build · Team \($0.team)" } ?? (external ? "PlayCover copy · Separate saves" : "OpenIPA copy · Compatibility revision \(game.layout)"))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -44,28 +44,34 @@ struct GameView: View {
                         .keyboardShortcut(.return, modifiers: [])
                         .disabled(library.preparing || library.diagnosing)
                     Menu("Options", systemImage: "ellipsis.circle") {
-                        Button("Open in PlayCover…", systemImage: "arrow.up.forward.app", action: requestPlayCover)
-                        Button("Launch PlayCover Copy Directly…", systemImage: "play") {
-                            confirmDirectLaunch = true
-                        }
-                        if external {
-                            Button("Use OpenIPA Copy for Play", systemImage: "arrow.uturn.backward") {
-                                library.useOpenIPA(game)
+                        if game.linked == nil {
+                            Button("Open in PlayCover…", systemImage: "arrow.up.forward.app", action: requestPlayCover)
+                            Button("Launch PlayCover Copy Directly…", systemImage: "play") {
+                                confirmDirectLaunch = true
                             }
-                        }
-                        Divider()
-                        Text("OpenIPA copy")
-                        if game.supportsSuffix {
-                            Button(game.usesSuffix ? "Use Legacy Identifier Prefix…" : "Use Identifier Suffix…", systemImage: "tag") {
-                                confirmIdentifier = true
+                            if external {
+                                Button("Use OpenIPA Copy for Play", systemImage: "arrow.uturn.backward") {
+                                    library.useOpenIPA(game)
+                                }
                             }
+                            Divider()
+                            Text("OpenIPA copy")
+                            if game.supportsSuffix {
+                                Button(game.usesSuffix ? "Use Legacy Identifier Prefix…" : "Use Identifier Suffix…", systemImage: "tag") {
+                                    confirmIdentifier = true
+                                }
+                            }
+                            Button("Inspect Libraries", systemImage: "shippingbox") { library.inspect(game) }
+                            Button("Diagnose OpenIPA Copy", systemImage: "stethoscope") { library.diagnose(game) }
                         }
-                        Button("Inspect Libraries", systemImage: "shippingbox") { library.inspect(game) }
-                        Button("Diagnose OpenIPA Copy", systemImage: "stethoscope") { library.diagnose(game) }
                         Button("Show in Finder", systemImage: "folder") {
                             NSWorkspace.shared.activateFileViewerSelecting([game.url])
                         }
-                        Button("Move OpenIPA Copy to Trash…", systemImage: "trash", role: .destructive) { confirmRemoval = true }
+                        if game.linked != nil {
+                            Button("Remove Link", systemImage: "link.badge.minus") { library.remove(game) }
+                        } else {
+                            Button("Move OpenIPA Copy to Trash…", systemImage: "trash", role: .destructive) { confirmRemoval = true }
+                        }
                     }.disabled(library.preparing || library.diagnosing).labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
                 }
                 if game.needsUpdate && !external {

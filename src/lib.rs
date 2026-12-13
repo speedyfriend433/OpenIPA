@@ -1,4 +1,5 @@
 mod archive;
+mod catalyst;
 mod diagnostics;
 mod libraries;
 mod macho;
@@ -271,6 +272,7 @@ fn prepare_as(library: &Path, id: &str, suffix: Option<bool>) -> Result<Game> {
 
 pub fn request(action: &str, arg: &str, library: &Path) -> Result<String> {
     match action {
+        "catalyst-build" => Ok(serde_json::to_string(&catalyst::inspect(Path::new(arg))?)?),
         "import" => Ok(serde_json::to_string(&install(Path::new(arg), library)?)?),
         "list" => Ok(serde_json::to_string(&list(library)?)?),
         "playcover-path" => Ok(serde_json::to_string(&playcover::verified_copy(
@@ -289,7 +291,7 @@ pub fn request(action: &str, arg: &str, library: &Path) -> Result<String> {
             run(Command::new("/usr/bin/open").arg(game.path))
         }
         _ => bail!(
-            "Usage: openipa import FILE.ipa | list | playcover-path BUNDLE_ID | libraries BUNDLE_ID | prepare BUNDLE_ID | suffix-id BUNDLE_ID | prefix-id BUNDLE_ID | diagnose BUNDLE_ID | launch BUNDLE_ID"
+            "Usage: openipa import FILE.ipa | list | catalyst-build FILE.app | playcover-path BUNDLE_ID | libraries BUNDLE_ID | prepare BUNDLE_ID | suffix-id BUNDLE_ID | prefix-id BUNDLE_ID | diagnose BUNDLE_ID | launch BUNDLE_ID"
         ),
     }
 }

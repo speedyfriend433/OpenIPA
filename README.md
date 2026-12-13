@@ -13,11 +13,24 @@ scripts/build.sh --example
 open dist/OpenIPA.app
 ```
 
-Drag one or more trusted **.ipa** files from Finder onto the OpenIPA window. Release when the **Drop to install IPAs** overlay appears. Installation starts automatically. You can drop another batch while an installation is running. Unrelated files are ignored in mixed drops, and failures are reported after the queue finishes. OpenIPA selects the last successful installation. Press **Play** to launch it.
+Drag one or more trusted **.ipa** files from Finder onto the OpenIPA window. Release when the drop overlay appears. Installation starts automatically. You can drop another batch while an installation is running. Unrelated files are ignored in mixed drops, and failures are reported after the queue finishes. OpenIPA selects the last successful installation. Press **Play** to launch it.
 
 Choose **Try Orbit** in an empty library to use the bundled sample. You can also use **Import IPA** (⌘O) and select **target/example/Orbit.ipa**. Orbit is a small UIKit game included as source. Click the star to move it. For a launcher without the bundled sample, run `scripts/build.sh` without arguments. The launcher and imported builds are ad hoc signed locally. The project does not ship a notarized installer.
 
 Only import trusted builds you have permission to run. Imported apps execute native code. The importer creates a separate copy, changes its bundle identifier, targets Mac Catalyst and signs it with App Sandbox and outgoing network access. The source IPA stays untouched. Installed copies live in `~/Library/Application Support/OpenIPA/Apps`. Use the game's menu to reveal the copy or move it to the Trash.
+
+## Use your own signed Mac Catalyst build
+
+If you develop an app that needs Apple's Keychain, build it with your team in Xcode. OpenIPA can link that signed **.app** in place, preserving its original profile and entitlements. For a small example, open [KeychainCheck.xcodeproj](examples/KeychainCheck/KeychainCheck.xcodeproj) in Xcode.
+
+1. Select the KeychainCheck target. Under **Signing & Capabilities**, enable **Automatically manage signing**, choose your team and set a unique bundle ID you control. Keep your credentials in Xcode.
+2. Select **My Mac (Mac Catalyst)** as the destination and build. Find **KeychainCheck.app** in **Products**, then choose **Show in Finder**.
+3. In OpenIPA, click **Link Signed Build…** or drop the **.app** into the library. Select the entry marked **Signed** and press **Play**.
+4. Choose **Run Keychain Check** in the sample. It creates a random test item in the app's own group, verifies its contents and attempts to delete the item. The check only runs when you press the button.
+
+The launcher checks the arm64 Catalyst platform, embedded profile presence, signature, signing team and app ID entitlements. macOS enforces provisioning at launch. You can check the build without linking or running it with `target/release/openipa catalyst-build /path/to/YourApp.app`. The team and bundle ID must match the saved link on each launch. Link the build again if it moves. **Remove Link** leaves your build and its data in place.
+
+Your team's Keychain access applies to the app IDs and groups it is authorized to use. It cannot supply another publisher's signing entitlements. An ordinary IPA import still uses ad hoc signing. See Apple's [development signing instructions](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices) and [Keychain access groups](https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps).
 
 ### Updating from early builds
 

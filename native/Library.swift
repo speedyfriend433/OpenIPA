@@ -70,11 +70,17 @@ final class Library {
     private let preferences: UserDefaults
     private var playCoverIDs: Set<String>
     private static let preferenceKey = "preferredPlayCoverCopies"
+    private var links: [CatalystBuild]
+    private var linksKey: String { "catalystBuilds." + root.standardizedFileURL.path }
 
     init(root: URL = Core.root, preferences: UserDefaults = .standard) {
         self.root = root
         self.preferences = preferences
         playCoverIDs = Set(preferences.stringArray(forKey: Self.preferenceKey) ?? [])
+        links = []
+        if let data = preferences.data(forKey: linksKey) {
+            links = (try? JSONDecoder().decode([CatalystBuild].self, from: data)) ?? []
+        }
     }
 
     func prefersPlayCover(_ game: Game) -> Bool { playCoverIDs.contains(game.id) }
@@ -95,9 +101,23 @@ final class Library {
 
     func reload() {
         do {
-            games = try Core.call("list", root: root)
+            let managed: [Game] = try Core.call("list", root: root)
+            games = (managed + links.map(Game.init(link:))).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             if selected == nil { selection = games.first?.id }
         } catch { self.error = error.localizedDescription }
+    }
+
+    private func saveLinks(_ builds: [CatalystBuild]) throws {
+        preferences.set(try JSONEncoder().encode(builds), forKey: linksKey)
+        links = builds
+        reload()
+    }
+
+    func chooseBuild() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.message = "Choose your team-signed .app built for My Mac (Mac Catalyst). It stays in its current location and keeps its original signature."
+        if panel.runModal() == .OK { enqueue(panel.urls) }
     }
 
     func choose() {
@@ -112,14 +132,14 @@ final class Library {
     // large import is appended, and one failed file never cancels the batch.
     @discardableResult
     func enqueue(_ urls: [URL]) -> Bool {
-        let ipas = urls.filter { $0.isFileURL && $0.pathExtension.lowercased() == "ipa" }
-        guard !ipas.isEmpty else {
-            error = "Choose one or more .ipa files from Finder."
+        let files = urls.filter { $0.isFileURL && ["ipa", "app"].contains($0.pathExtension.lowercased()) }
+        guard !files.isEmpty else {
+            error = "Choose an IPA or a signed Mac Catalyst .app from Finder."
             return false
         }
-        pending.append(contentsOf: ipas)
+        pending.append(contentsOf: files)
         guard !busy else { return true }
-        installing = ipas[0].lastPathComponent
+        installing = files[0].lastPathComponent
         Task { await drain() }
         return true
     }
@@ -133,9 +153,15 @@ final class Library {
                 let game: Game = try await Task.detached(priority: .userInitiated) { [root] in
                     let granted = url.startAccessingSecurityScopedResource()
                     defer { if granted { url.stopAccessingSecurityScopedResource() } }
+                    if url.pathExtension.lowercased() == "app" {
+                        let build: CatalystBuild = try Core.call("catalyst-build", url.path, root: root)
+                        return Game(link: build)
+                    }
                     return try Core.call("import", url.path, root: root) as Game
                 }.value
-                reload()
+                if let build = game.linked {
+                    try saveLinks(links.filter { $0.id != build.id } + [build])
+                } else { reload() }
                 selection = game.id
             } catch { failures.append("\(url.lastPathComponent) — \(error.localizedDescription)") }
         }
@@ -159,6 +185,23 @@ final class Library {
             error = "Mapped controls need Accessibility in System Settings → Privacy & Security. Enable OpenIPA and relaunch it, or turn off mapping for native input."
             return
         }
+        if let build = game.linked {
+            preparing = true
+            launchTask = Task {
+                defer { preparing = false; launchStatus = nil; launchTask = nil }
+                launchStatus = "Verifying the signed build of \(game.name)…"
+                do {
+                    let current = try await LaunchWait.run(for: .seconds(90), message: "Checking the signed build timed out.") { [root] in
+                        try await Task.detached(priority: .userInitiated) { try build.recheck(root: root) }.value
+                    }
+                    if current != build { try saveLinks(links.map { $0.id == build.id ? current : $0 }) }
+                    try await open(game.url, identifier: game.bundleIdentifier, name: current.name,
+                                   profile: profile, source: .signed)
+                } catch is CancellationError { return }
+                catch { self.error = error.localizedDescription }
+            }
+            return
+        }
         guard choice != .preferred || prefersPlayCover(game) else {
             prepare(game, launchWith: profile)
             return
@@ -170,7 +213,7 @@ final class Library {
             do {
                 if choice == .directCopy {
                     let url = try await verifiedCopy(game)
-                    try await open(url, identifier: game.id, name: game.name, profile: profile, external: true)
+                    try await open(url, identifier: game.id, name: game.name, profile: profile, source: .playCover)
                     return
                 }
                 try await followPlayCover(game, profile: profile, remember: choice == .rememberPlayCover)
@@ -258,7 +301,7 @@ final class Library {
     }
 
     private func prepare(_ game: Game, launchWith profile: Profile?, changeID: Bool = false) {
-        guard !preparing && !diagnosing else { return }
+        guard game.linked == nil && !preparing && !diagnosing else { return }
         if (changeID || game.needsUpdate) && !NSRunningApplication.runningApplications(withBundleIdentifier: game.bundleIdentifier).isEmpty {
             error = "Quit \(game.name) before changing its compatibility settings."
             return
@@ -276,18 +319,31 @@ final class Library {
                 }
                 guard let profile, !Task.isCancelled else { return }
                 try await open(ready.url, identifier: ready.bundleIdentifier, name: ready.name,
-                               profile: profile, external: false)
+                               profile: profile, source: .managed)
             } catch is CancellationError {
                 return
             } catch { self.error = error.localizedDescription }
         }
     }
 
+    private enum Source { case signed, managed, playCover }
+
     private func open(_ url: URL, identifier: String, name: String,
-                      profile: Profile, external: Bool) async throws {
-        let failure = external
-            ? "The PlayCover copy of \(name) closed after a direct launch. Choose Open in PlayCover and start the game there."
-            : "The OpenIPA copy of \(name) closed shortly after launch. Choose Diagnose OpenIPA Copy in the options menu to check the exit status."
+                      profile: Profile, source: Source) async throws {
+        let target: String
+        let failure: String
+        switch source {
+        case .managed:
+            target = "the OpenIPA copy of \(name)"
+            failure = "The OpenIPA copy of \(name) closed shortly after launch. Choose Diagnose OpenIPA Copy in the options menu to check the exit status."
+        case .playCover:
+            target = "the PlayCover copy of \(name) directly"
+            failure = "The PlayCover copy of \(name) closed after a direct launch. Choose Open in PlayCover and start the game there."
+        case .signed:
+            target = "the signed build of \(name)"
+            failure = "The signed build of \(name) closed shortly after launch. Run it from Xcode to see its diagnostics."
+        }
+        let external = source != .managed
         let config = NSWorkspace.OpenConfiguration()
         // Ask for the selected path explicitly when an unrelated copy
         // with this bundle identifier is already running.
@@ -295,7 +351,6 @@ final class Library {
         config.createsNewApplicationInstance = !running.isEmpty && !running.contains {
             Self.matches(url, bundle: $0.bundleURL, executable: $0.executableURL)
         }
-        let target = external ? "the PlayCover copy of \(name) directly" : "the OpenIPA copy of \(name)"
         let app = try await requestOpen(url, identifier: identifier, target: target, config: config)
         for _ in 0..<20 {
             if app.isTerminated || (app.bundleIdentifier != nil && (app.executableURL != nil || (!external && app.bundleURL != nil))) {
@@ -334,7 +389,7 @@ final class Library {
     }
 
     func inspect(_ game: Game) {
-        guard !preparing && !diagnosing else { return }
+        guard game.linked == nil && !preparing && !diagnosing else { return }
         diagnosticGame = nil
         inspecting = true
         diagnosing = true
@@ -349,7 +404,7 @@ final class Library {
     }
 
     func diagnose(_ game: Game) {
-        guard !preparing && !diagnosing else { return }
+        guard game.linked == nil && !preparing && !diagnosing else { return }
         guard NSRunningApplication.runningApplications(withBundleIdentifier: game.bundleIdentifier).isEmpty else {
             error = "Quit \(game.name) before testing its startup."
             return
@@ -369,6 +424,10 @@ final class Library {
 
     func remove(_ game: Game) {
         do {
+            if game.linked != nil {
+                try saveLinks(links.filter { $0.id != game.id })
+                return
+            }
             try FileManager.default.trashItem(at: game.url.deletingLastPathComponent(), resultingItemURL: nil)
             useOpenIPA(game)
             reload()

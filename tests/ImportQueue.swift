@@ -66,5 +66,37 @@ struct ImportQueue {
         print("Launch identity and bundled library inspection passed")
         print("Manual compatibility update and revision refresh passed")
         print("Mixed file drop, overlapping imports, duplicates and failure recovery passed")
+        try await checkLinkedBuild(root, managed: game)
+    }
+
+    @MainActor static func checkLinkedBuild(_ root: URL, managed: Game) async throws {
+        let suite = "org.openipa.links.\(UUID().uuidString)"
+        let preferences = UserDefaults(suiteName: suite)!
+        defer { preferences.removePersistentDomain(forName: suite) }
+        // Restore a stale reference to a fixture with the same original ID.
+        // Cached metadata must never substitute for verification at launch.
+        let queue = root.appending(path: "Queue")
+        let stale = CatalystBuild(path: managed.path, identifier: managed.id, name: managed.name,
+                                  version: "1", team: "ABC1234567")
+        preferences.set(try JSONEncoder().encode([stale]), forKey: "catalystBuilds." + queue.standardizedFileURL.path)
+        let library = Library(root: queue, preferences: preferences)
+        library.reload()
+        guard let link = library.games.first(where: { $0.linked != nil }) else { fatalError("No restored link") }
+        precondition(library.games.count == 3 && link.id != managed.id && link.bundleIdentifier == managed.id)
+        precondition(!link.supportsSuffix && !link.needsUpdate)
+        library.changeIdentifier(link)
+        library.update(link)
+        library.diagnose(link)
+        library.inspect(link)
+        precondition(!library.preparing && !library.diagnosing)
+        library.launch(link, profile: Profile())
+        for _ in 0..<100 where library.preparing { try await Task.sleep(for: .milliseconds(50)) }
+        precondition(!library.preparing && library.error?.contains("Contents/Info.plist") == true)
+        library.remove(link)
+        precondition(library.games.count == 2 && FileManager.default.fileExists(atPath: managed.path))
+        let restored = Library(root: queue, preferences: preferences)
+        restored.reload()
+        precondition(restored.games == library.games)
+        print("Linked build revalidation, isolated identity and non-destructive removal passed")
     }
 }

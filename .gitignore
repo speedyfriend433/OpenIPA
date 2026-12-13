@@ -7,3 +7,7 @@
 *.bundle
 *.p12
 *.mobileprovision
+
+*.provisionprofile
+xcuserdata/
+DerivedData/
