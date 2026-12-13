@@ -40,3 +40,7 @@ The [full migration run](https://github.com/speedyfriend433/OpenIPA/actions/runs
 ### Startup diagnostics
 
 Added an early-exit notification and an optional diagnostic launch that reports the child process status and a bounded standard error tail. Unit tests exercise exit codes and buffer limits. No guest reports are sent to GitHub.
+
+### Swift metadata in weak imports
+
+An iOS test referencing `Optional<AppDistributor>` aborted in Swift type resolution after Catalyst conversion on macOS 27.3. The iOS MarketplaceKit path failed to resolve, while the versioned Apple system framework provided the metadata. The importer now maps that exact weak dependency to the versioned framework. Play checks older main executables and upgrades the staged app if affected. A standalone metadata-only probe tests both fresh import and migration. This makes no distribution query and does not implement or guarantee any marketplace service.

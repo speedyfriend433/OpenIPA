@@ -48,6 +48,8 @@ pub struct Game {
     layout: u32,
 }
 
+const LAYOUT: u32 = 2;
+
 struct Stage(PathBuf);
 impl Drop for Stage {
     fn drop(&mut self) {
@@ -107,7 +109,7 @@ pub fn install(ipa: &Path, library: &Path) -> Result<Game> {
         name,
         version,
         path: dest.join("Game.app"),
-        layout: 1,
+        layout: LAYOUT,
     };
     macho::convert(&app.join(&exe), &stage.0, true).context("Cannot prepare main executable")?;
     if app.join("Frameworks").is_dir() {
@@ -165,7 +167,7 @@ pub fn list(library: &Path) -> Result<Vec<Game>> {
     Ok(games)
 }
 
-// Upgrade pre-layout-1 installations on Play. Only swap the app once the
+// Upgrade older installations on Play. Only swap the app once the
 // staged copy has been converted, signed and verified. Keep all user data
 // and sibling files in place. An interrupted metadata write is retryable.
 fn prepare(library: &Path, id: &str) -> Result<Game> {
@@ -173,7 +175,7 @@ fn prepare(library: &Path, id: &str) -> Result<Game> {
         .into_iter()
         .find(|g| g.id == id)
         .context("App not installed")?;
-    if game.layout >= 1 {
+    if game.layout >= LAYOUT {
         return Ok(game);
     }
     let app = &game.path;
@@ -183,16 +185,32 @@ fn prepare(library: &Path, id: &str) -> Result<Game> {
     );
     let stage = staging(library)?;
     let dir = app.parent().context("Missing library entry")?;
-    game.layout = 1;
+    let exe = field(&app.join("Info.plist"), "CFBundleExecutable")?;
+    ensure!(
+        !exe.contains(['/', '\\', '\0']) && !matches!(exe.as_str(), "" | "." | ".."),
+        "Invalid executable"
+    );
+    ensure!(
+        app.join(&exe).symlink_metadata()?.is_file(),
+        "Missing executable"
+    );
+    let marketplace = macho::needs_marketplace(&app.join(&exe))?;
+    let loose = game.layout < 1 && !macho::loose_libraries(app)?.is_empty();
+    game.layout = LAYOUT;
     let metadata = stage.0.join("app.json");
     fs::write(&metadata, serde_json::to_vec_pretty(&game)?)?;
-    if !macho::loose_libraries(app)?.is_empty() {
+    if loose || marketplace {
         run(Command::new("/usr/bin/codesign")
             .args(["--verify", "--deep", "--strict"])
             .arg(app))?;
         let copy = stage.0.join("Game.app");
         run(Command::new("/bin/cp").arg("-cR").arg(app).arg(&copy))?;
-        macho::adapt_loose(&copy, &stage.0)?;
+        if loose {
+            macho::adapt_loose(&copy, &stage.0)?;
+        }
+        if marketplace {
+            macho::adapt_marketplace(&copy.join(&exe))?;
+        }
         seal(&copy, &stage)?;
         let src = CString::new(copy.as_os_str().as_encoded_bytes())?;
         let dst = CString::new(app.as_os_str().as_encoded_bytes())?;

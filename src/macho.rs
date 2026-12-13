@@ -16,21 +16,67 @@ fn u32_at(buf: &[u8], offset: usize) -> Result<u32> {
     ))
 }
 
+// The iOS install name has no alias in some Catalyst shared caches.
+// Keep the import weak and use Apple's own versioned system framework.
+const MARKETPLACE_IOS: &str = "/System/Library/Frameworks/MarketplaceKit.framework/MarketplaceKit";
+const MARKETPLACE_MAC: &str = "/System/iOSSupport/System/Library/Frameworks/MarketplaceKit.framework/Versions/A/MarketplaceKit";
+
+fn weak_marketplace(cmd: &[u8]) -> Result<bool> {
+    let offset = u32_at(cmd, 8)? as usize;
+    ensure!(
+        offset >= 24 && offset < cmd.len(),
+        "Invalid weak library name offset"
+    );
+    let name = std::ffi::CStr::from_bytes_until_nul(&cmd[offset..])
+        .context("Missing library name terminator")?;
+    Ok(name.to_bytes() == MARKETPLACE_IOS.as_bytes())
+}
+
+pub fn adapt_marketplace(path: &Path) -> Result<()> {
+    run(Command::new("/usr/bin/install_name_tool")
+        .args(["-change", MARKETPLACE_IOS, MARKETPLACE_MAC])
+        .arg(path))
+    .context("Cannot resolve the MarketplaceKit system library")?;
+    Ok(())
+}
+
+pub fn needs_marketplace(path: &Path) -> Result<bool> {
+    let mut file = File::open(path)?;
+    let mut header = [0; 32];
+    file.read_exact(&mut header)?;
+    ensure!(
+        u32_at(&header, 0)? == 0xfeedfacf,
+        "Invalid installed executable"
+    );
+    Ok(read_target(&header, &mut file)?.marketplace)
+}
+
+fn read_target(header: &[u8], file: &mut impl Read) -> Result<Target> {
+    let size = u32_at(header, 20)? as usize;
+    ensure!(size <= 16 * 1024 * 1024, "Oversized load commands");
+    let mut buf = vec![0; size];
+    file.read_exact(&mut buf)?;
+    commands(&buf, u32_at(header, 16)?)
+}
+
 #[derive(Debug, PartialEq)]
 struct Target {
     catalyst: bool,
+    marketplace: bool,
     min: u32,
     sdk: u32,
 }
 
 fn commands(mut buf: &[u8], count: u32) -> Result<Target> {
     let mut version = None;
+    let mut marketplace = false;
     for _ in 0..count {
         let kind = u32_at(buf, 0)?;
         let n = u32_at(buf, 4)? as usize;
         ensure!((8..=buf.len()).contains(&n), "Invalid Mach-O command");
         let (cmd, next) = buf.split_at(n);
         match kind {
+            0x80000018 => marketplace |= weak_marketplace(cmd)?,
             0x2c | 0x21 => ensure!(
                 u32_at(cmd, 16)? == 0,
                 "Encrypted executable. Export an unencrypted build from the developer."
@@ -39,6 +85,7 @@ fn commands(mut buf: &[u8], count: u32) -> Result<Target> {
                 let platform = u32_at(cmd, 8)?;
                 ensure!(matches!(platform, 2 | 6), "Expected an iOS device binary");
                 version = Some(Target {
+                    marketplace: false,
                     catalyst: platform == 6,
                     min: u32_at(cmd, 12)?,
                     sdk: u32_at(cmd, 16)?,
@@ -46,6 +93,7 @@ fn commands(mut buf: &[u8], count: u32) -> Result<Target> {
             }
             0x25 => {
                 version = Some(Target {
+                    marketplace: false,
                     catalyst: false,
                     min: u32_at(cmd, 8)?,
                     sdk: u32_at(cmd, 12)?,
@@ -55,7 +103,9 @@ fn commands(mut buf: &[u8], count: u32) -> Result<Target> {
         }
         buf = next;
     }
-    version.context("Missing iOS deployment target")
+    let mut target = version.context("Missing iOS deployment target")?;
+    target.marketplace = marketplace;
+    Ok(target)
 }
 
 fn version(v: u32) -> String {
@@ -83,14 +133,13 @@ pub fn convert(path: &Path, stage: &Path, main: bool) -> Result<()> {
     if main {
         ensure!(u32_at(&header, 12)? == 2, "Expected an executable")
     }
-    let size = u32_at(&header, 20)? as usize;
-    ensure!(size <= 16 * 1024 * 1024, "Oversized load commands");
-    let mut buf = vec![0; size];
-    file.read_exact(&mut buf)?;
-    let target = commands(&buf, u32_at(&header, 16)?)?;
+    let target = read_target(&header, &mut file)?;
     if target.catalyst {
         ensure!(!main, "Expected an iOS device executable");
         fs::set_permissions(path, Permissions::from_mode(0o755))?;
+        if target.marketplace {
+            adapt_marketplace(path)?;
+        }
         return Ok(());
     }
     let min = target.min.max(13 << 16);
@@ -109,6 +158,9 @@ pub fn convert(path: &Path, stage: &Path, main: bool) -> Result<()> {
         .arg(&output)
         .arg(path))?;
     fs::set_permissions(&output, Permissions::from_mode(0o755))?;
+    if target.marketplace {
+        adapt_marketplace(&output)?;
+    }
     fs::rename(output, path)?;
     Ok(())
 }
@@ -166,6 +218,7 @@ fn validates_all_load_commands() {
     assert_eq!(
         commands(&data, 2).unwrap(),
         Target {
+            marketplace: false,
             catalyst: false,
             min: 16 << 16,
             sdk: 17 << 16
@@ -212,4 +265,18 @@ pub fn adapt_loose(app: &Path, stage: &Path) -> Result<()> {
         sign(&path, None)?;
     }
     Ok(())
+}
+
+#[test]
+fn exact_weak_framework_match() {
+    let mut cmd = vec![0; 24];
+    cmd[8] = 24;
+    cmd.extend_from_slice(MARKETPLACE_IOS.as_bytes());
+    assert!(weak_marketplace(&cmd).is_err());
+    cmd.push(0);
+    assert!(weak_marketplace(&cmd).unwrap());
+    cmd[24] = b'@';
+    assert!(!weak_marketplace(&cmd).unwrap());
+    cmd[8] = 255;
+    assert!(weak_marketplace(&cmd).is_err());
 }

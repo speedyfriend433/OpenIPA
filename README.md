@@ -77,3 +77,7 @@ See the [work log](WORKLOG.md), [commit history](https://github.com/speedyfriend
 ## Troubleshoot an early exit
 
 Quit the guest, open its **…** menu and select **Run Diagnostics**. This launches the signed executable directly with native input, separately from the normal Play path. A direct launch can behave differently from Launch Services. After eight seconds a running guest stays open. If it closed earlier, the report shows its exit code or signal and the last 4 KiB of standard error. A clean exit can still indicate a compatibility problem. The diagnostic buffer stays in memory. Review any output for private details before sharing.
+
+### Framework compatibility
+
+For an exact weak reference to the iOS MarketplaceKit framework, OpenIPA uses the versioned Apple framework under macOS iOSSupport. This can resolve missing Swift type metadata on systems that provide it. [Apple documents platform limitations](https://developer.apple.com/documentation/marketplacekit/distributing-your-app-on-an-alternative-marketplace) for Catalyst. Apps that require marketplace services can still fail.
