@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 cargo test --locked
 scripts/build.sh --example
 scripts/test-marketplace.sh
+scripts/test-startup.sh "${1:-}"
 if [[ -n ${IOS_DEVELOPER_DIR:-} ]]; then
     DEVELOPER_DIR="$IOS_DEVELOPER_DIR" scripts/scratchpad.sh
 else

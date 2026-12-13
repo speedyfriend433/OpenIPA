@@ -69,6 +69,7 @@ The Rust command line tool shares the library by default. Override its root with
 ```sh
 target/release/openipa import target/example/Orbit.ipa
 target/release/openipa list
+target/release/openipa libraries org.openipa.example.orbit
 target/release/openipa launch org.openipa.example.orbit
 ```
 
@@ -76,7 +77,15 @@ See the [work log](WORKLOG.md), [commit history](https://github.com/speedyfriend
 
 ## Troubleshoot an early exit
 
-Quit the guest, open its **…** menu and select **Run Diagnostics**. This launches the signed executable directly with native input, separately from the normal Play path. A direct launch can behave differently from Launch Services. After eight seconds a running guest stays open. If it closed earlier, the report shows its exit code or signal and the last 4 KiB of standard error. A clean exit can still indicate a compatibility problem. The diagnostic buffer stays in memory. Review any output for private details before sharing.
+Select **… → Inspect Libraries** to compare the main executable’s local dependencies with files in the installed app. This check runs without launching the app. It checks common bundle locations for `@rpath` references. A library without a direct reference can still load through another framework. An optional library can be absent.
+
+Quit the guest, open its **…** menu and select **Run Diagnostics**. This launches the signed executable directly with native input, separately from the normal Play path. A direct launch can behave differently from Launch Services. After eight seconds a running guest stays open. If the guest closes earlier, the report shows its exit code or signal. It includes the last 4 KiB each of standard output and standard error. When available, the report lists up to 32 local images and 32 images whose initializers started, as reported by the dynamic loader. An initializer can stop the app before the main program runs, even with exit code 0. Missing trace data is inconclusive. The diagnostic buffer stays in memory. Review any output for private details before sharing.
+
+### Bundle identifier compatibility
+
+By default a game with ID `com.example.game` runs as `org.openipa.guest.com.example.game`. Some development builds expect the original identifier at the start. Quit the game and choose **… → Use Identifier Suffix… → Apply** to try `com.example.game.openipa.guest`. Press **Play** after the change. **Restore Default Identifier…** reverses it. Both options keep the original IPA, linked libraries and control layout intact. macOS can use a different sandbox container for each ID. Saves and preferences are not copied between them.
+
+The CLI equivalents are `suffix-id BUNDLE_ID` and `prefix-id BUNDLE_ID`. Quit the app first and use the original ID from `list`.
 
 ### Framework compatibility
 

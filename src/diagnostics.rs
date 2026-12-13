@@ -1,5 +1,4 @@
-//! User-initiated diagnostic run. Keep only a bounded tail of standard
-//! error in memory. Never export application output or attach to processes.
+//! User-initiated diagnostic run. Keep bounded output in memory only.
 use super::{field, prepare};
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -15,50 +14,142 @@ use std::{
 
 const LIMIT: usize = 4096;
 
-fn drain(mut input: impl Read, tail: &Mutex<VecDeque<u8>>) {
-    let mut bytes = [0; LIMIT];
-    while let Ok(size) = input.read(&mut bytes) {
-        if size == 0 {
-            break;
+#[derive(Default)]
+struct Capture {
+    output: VecDeque<u8>,
+    partial: Vec<u8>,
+    images: Vec<String>,
+    initializers: Vec<String>,
+}
+
+impl Capture {
+    fn append(&mut self, bytes: &[u8]) {
+        self.output.extend(bytes);
+        self.output.drain(..self.output.len().saturating_sub(LIMIT));
+    }
+
+    // dyld interleaves image records, initializer messages and real errors.
+    // Discard only recognized trace records. Never treat missing trace data
+    // as proof of a missing dependency.
+    fn trace(&mut self, line: &[u8], app: &Path) -> bool {
+        let Ok(text) = std::str::from_utf8(line) else {
+            return false;
+        };
+        let Some((_, record)) = text
+            .trim_end()
+            .strip_prefix("dyld[")
+            .and_then(|s| s.split_once("]: "))
+        else {
+            return false;
+        };
+        if record.starts_with("move loaded to delayed: ")
+            || record.starts_with("move delayed to loaded: ")
+        {
+            return true;
         }
-        let mut log = tail.lock().unwrap();
-        let overflow = (log.len() + size).saturating_sub(LIMIT);
-        log.drain(..overflow);
-        log.extend(&bytes[..size]);
+        let (list, path) =
+            if let Some((_, path)) = record.strip_prefix('<').and_then(|s| s.split_once("> /")) {
+                (&mut self.images, Path::new("/").join(path))
+            } else if let Some((_, path)) = record
+                .strip_prefix("running initializer ")
+                .and_then(|s| s.split_once(" in /"))
+            {
+                (&mut self.initializers, Path::new("/").join(path))
+            } else {
+                return false;
+            };
+        if let Ok(name) = path.strip_prefix(app) {
+            let name = name.to_string_lossy();
+            if list.len() < 32 && name.len() <= 512 && !list.iter().any(|s| s == &name) {
+                list.push(name.into_owned());
+            }
+        }
+        true
+    }
+
+    fn receive(&mut self, bytes: &[u8], app: Option<&Path>) {
+        let Some(app) = app else {
+            self.append(bytes);
+            return;
+        };
+        for chunk in bytes.split_inclusive(|&b| b == b'\n') {
+            self.partial.extend_from_slice(chunk);
+            if chunk.ends_with(b"\n") || self.partial.len() >= LIMIT {
+                let mut line = std::mem::take(&mut self.partial);
+                if !self.trace(&line, app) {
+                    self.append(&line);
+                }
+                line.clear();
+                self.partial = line;
+            }
+        }
+    }
+
+    fn text(&self) -> String {
+        let mut tail = self.output.clone();
+        tail.extend(&self.partial);
+        tail.drain(..tail.len().saturating_sub(LIMIT));
+        String::from_utf8_lossy(tail.make_contiguous())
+            .trim()
+            .to_string()
     }
 }
 
-fn observe(command: &mut Command) -> Result<String> {
+fn drain(
+    mut input: impl Read + Send + 'static,
+    app: Option<&Path>,
+) -> (Arc<Mutex<Capture>>, thread::JoinHandle<()>) {
+    let capture = Arc::new(Mutex::new(Capture::default()));
+    let buffer = capture.clone();
+    let app = app.map(Path::to_owned);
+    let reader = thread::spawn(move || {
+        let mut bytes = [0; LIMIT];
+        while let Ok(size) = input.read(&mut bytes) {
+            if size == 0 {
+                break;
+            }
+            buffer
+                .lock()
+                .unwrap()
+                .receive(&bytes[..size], app.as_deref());
+        }
+    });
+    (capture, reader)
+}
+
+fn observe(command: &mut Command, app: &Path) -> Result<String> {
     let mut child = command
+        .env("DYLD_PRINT_LIBRARIES", "1")
+        .env("DYLD_PRINT_INITIALIZERS", "1")
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .context("The diagnostic launch failed")?;
-    let stderr = child.stderr.take().context("Cannot read startup errors")?;
-    let tail = Arc::new(Mutex::new(VecDeque::with_capacity(LIMIT)));
-    let reader = {
-        let buffer = Arc::clone(&tail);
-        thread::spawn(move || drain(stderr, &buffer))
-    };
+    let (stdout, out_reader) = drain(
+        child.stdout.take().context("Cannot read startup output")?,
+        None,
+    );
+    let (stderr, err_reader) = drain(
+        child.stderr.take().context("Cannot read startup errors")?,
+        Some(app),
+    );
     let start = Instant::now();
     let summary = loop {
         if let Some(status) = child.try_wait()? {
+            let elapsed = start.elapsed().as_secs_f32();
             let reason = match status.signal() {
                 Some(signal) => format!("signal {signal}"),
                 None => format!("exit code {}", status.code().unwrap_or_default()),
             };
             // Let buffered output arrive without waiting on inherited pipes.
             for _ in 0..10 {
-                if reader.is_finished() {
+                if out_reader.is_finished() && err_reader.is_finished() {
                     break;
                 }
                 thread::sleep(Duration::from_millis(10));
             }
-            break format!(
-                "Closed after {:.2} s with {reason}.",
-                start.elapsed().as_secs_f32()
-            );
+            break format!("Closed after {elapsed:.2} s with {reason}.");
         }
         if start.elapsed() >= Duration::from_secs(8) {
             thread::spawn(move || {
@@ -68,20 +159,39 @@ fn observe(command: &mut Command) -> Result<String> {
         }
         thread::sleep(Duration::from_millis(50));
     };
-    let mut log = tail.lock().unwrap();
-    let output = String::from_utf8_lossy(log.make_contiguous());
-    let message = output.trim();
-    let detail = if message.is_empty() {
-        "No standard error output."
+    let mut sections = vec![summary];
+    let err = stderr.lock().unwrap();
+    if err.images.is_empty() {
+        sections.push(
+            "No bundled image trace available. Use Inspect Libraries to check the installed files."
+                .into(),
+        );
     } else {
-        message
-    };
-    Ok(format!("{summary}\n\n{detail}"))
+        sections.push(format!("Loaded from this app\n{}", err.images.join("\n")));
+    }
+    if !err.initializers.is_empty() {
+        sections.push(format!(
+            "Initializers started (completion unknown)\n{}",
+            err.initializers.join("\n")
+        ));
+    }
+    let errors = err.text();
+    let output = stdout.lock().unwrap().text();
+    if errors.is_empty() && output.is_empty() {
+        sections.push("No standard error or standard output.".into());
+    }
+    if !errors.is_empty() {
+        sections.push(format!("Standard error\n{errors}"));
+    }
+    if !output.is_empty() {
+        sections.push(format!("Standard output\n{output}"));
+    }
+    Ok(sections.join("\n\n"))
 }
 
 pub fn launch(library: &Path, id: &str) -> Result<String> {
     let game = prepare(library, id)?;
-    let app = game.path;
+    let app = game.path.canonicalize()?;
     let exe = field(&app.join("Info.plist"), "CFBundleExecutable")?;
     ensure!(
         !exe.contains(['/', '\\', '\0']) && !matches!(exe.as_str(), "" | "." | ".."),
@@ -94,7 +204,7 @@ pub fn launch(library: &Path, id: &str) -> Result<String> {
             .args(["--verify", "--deep", "--strict"])
             .arg(&app),
     )?;
-    let report = observe(Command::new(path).current_dir(&app))?;
+    let report = observe(Command::new(path).current_dir(&app), &app)?;
     Ok(serde_json::to_string(&report)?)
 }
 
@@ -103,22 +213,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn captures_error_and_exit_code() {
-        let report = observe(Command::new("/usr/bin/true").arg("test")).unwrap();
+    fn captures_both_streams_and_exit_code() {
+        let app = Path::new("/Example.app");
+        let report = observe(&mut Command::new("/usr/bin/true"), app).unwrap();
         assert!(report.contains("exit code 0") && report.contains("No standard error"));
-        let report =
-            observe(Command::new("/bin/ls").arg("/nonexistent-openipa-test-file")).unwrap();
-        assert!(report.contains("exit code 1") && report.contains("nonexistent-openipa-test-file"));
+        let report = observe(
+            Command::new("/bin/sh").args(["-c", "printf ready; printf failure >&2; exit 1"]),
+            app,
+        )
+        .unwrap();
+        assert!(
+            report.contains("exit code 1")
+                && report.contains("Standard output\nready")
+                && report.contains("Standard error\nfailure")
+        );
+    }
+
+    #[test]
+    fn traces_only_this_bundle_and_keeps_errors() {
+        let app = Some(Path::new("/Test App/Example.app"));
+        let mut log = Capture::default();
+        let data = b"dyld[1]: move loaded to delayed: Example\ndyld[1]: <UUID> /usr/lib/libSystem.B.dylib\ndyld[1]: <UUID> /Test App/Example.app/Score.dylib\ndyld[1]: running initializer 0x123 in /Test App/Example.app/Score.dylib\ndyld[1]: Library not loaded: Other\nlast";
+        for part in data.chunks(5) {
+            log.receive(part, app);
+        }
+        assert_eq!(log.images, ["Score.dylib"]);
+        assert_eq!(log.initializers, ["Score.dylib"]);
+        assert_eq!(log.text(), "dyld[1]: Library not loaded: Other\nlast");
     }
 
     #[test]
     fn bounded_tail() {
-        let log = Mutex::new(VecDeque::new());
-        let mut data = vec![0; LIMIT * 4];
-        data.extend_from_slice(b"last");
-        drain(&data[..], &log);
-        let log = log.into_inner().unwrap();
-        assert_eq!(log.len(), LIMIT);
-        assert_eq!(log.back(), Some(&b't'));
+        let mut log = Capture::default();
+        for _ in 0..5 {
+            log.receive(&[b'a'; LIMIT], Some(Path::new("/App")));
+        }
+        log.receive(b"last", Some(Path::new("/App")));
+        assert_eq!(log.text().len(), LIMIT);
+        assert!(log.text().ends_with("last"));
     }
 }

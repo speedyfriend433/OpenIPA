@@ -1,5 +1,6 @@
 mod archive;
 mod diagnostics;
+mod libraries;
 mod macho;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -176,11 +177,17 @@ pub fn list(library: &Path) -> Result<Vec<Game>> {
 // staged copy has been converted, signed and verified. Keep all user data
 // and sibling files in place. An interrupted metadata write is retryable.
 fn prepare(library: &Path, id: &str) -> Result<Game> {
+    prepare_as(library, id, None)
+}
+
+// Alternate bundle naming is opt-in. Keep the library key and control layout
+// stable. Info.plist in the signed bundle is the only source of the live ID.
+fn prepare_as(library: &Path, id: &str, suffix: Option<bool>) -> Result<Game> {
     let mut game = list(library)?
         .into_iter()
         .find(|g| g.id == id)
         .context("App not installed")?;
-    if game.layout >= LAYOUT {
+    if game.layout >= LAYOUT && suffix.is_none() {
         return Ok(game);
     }
     let app = &game.path;
@@ -188,6 +195,25 @@ fn prepare(library: &Path, id: &str) -> Result<Game> {
         app.symlink_metadata()?.is_dir(),
         "Expected an app directory"
     );
+    let mut new_id = None;
+    if let Some(suffix) = suffix {
+        ensure!(
+            !suffix || !id.to_ascii_lowercase().starts_with("org.openipa.guest."),
+            "Reserved OpenIPA identifier"
+        );
+        let requested = if suffix {
+            format!("{id}.openipa.guest")
+        } else {
+            format!("org.openipa.guest.{id}")
+        };
+        let plist = app.join("Info.plist");
+        ensure!(plist.symlink_metadata()?.is_file(), "Invalid Info.plist");
+        if field(&plist, "CFBundleIdentifier")? != requested {
+            new_id = Some(requested);
+        } else if game.layout >= LAYOUT {
+            return Ok(game);
+        }
+    }
     let stage = staging(library)?;
     let dir = app.parent().context("Missing library entry")?;
     let exe = field(&app.join("Info.plist"), "CFBundleExecutable")?;
@@ -201,10 +227,10 @@ fn prepare(library: &Path, id: &str) -> Result<Game> {
     );
     let marketplace = macho::needs_marketplace(&app.join(&exe))?;
     let loose = game.layout < 1 && !macho::loose_libraries(app)?.is_empty();
-    game.layout = LAYOUT;
+    game.layout = game.layout.max(LAYOUT);
     let metadata = stage.0.join("app.json");
     fs::write(&metadata, serde_json::to_vec_pretty(&game)?)?;
-    if loose || marketplace {
+    if loose || marketplace || new_id.is_some() {
         run(Command::new("/usr/bin/codesign")
             .args(["--verify", "--deep", "--strict"])
             .arg(app))?;
@@ -215,6 +241,11 @@ fn prepare(library: &Path, id: &str) -> Result<Game> {
         }
         if marketplace {
             macho::adapt_marketplace(&copy.join(&exe))?;
+        }
+        if let Some(name) = new_id {
+            run(Command::new("/usr/bin/plutil")
+                .args(["-replace", "CFBundleIdentifier", "-string", &name])
+                .arg(copy.join("Info.plist")))?;
         }
         seal(&copy, &stage)?;
         let src = CString::new(copy.as_os_str().as_encoded_bytes())?;
@@ -232,14 +263,20 @@ pub fn request(action: &str, arg: &str, library: &Path) -> Result<String> {
     match action {
         "import" => Ok(serde_json::to_string(&install(Path::new(arg), library)?)?),
         "list" => Ok(serde_json::to_string(&list(library)?)?),
+        "libraries" => Ok(serde_json::to_string(&libraries::report(library, arg)?)?),
         "diagnose" => diagnostics::launch(library, arg),
+        "suffix-id" | "prefix-id" => Ok(serde_json::to_string(&prepare_as(
+            library,
+            arg,
+            Some(action == "suffix-id"),
+        )?)?),
         "prepare" => Ok(serde_json::to_string(&prepare(library, arg)?)?),
         "launch" => {
             let game = prepare(library, arg)?;
             run(Command::new("/usr/bin/open").arg(game.path))
         }
         _ => bail!(
-            "Usage: openipa import FILE.ipa | list | prepare BUNDLE_ID | diagnose BUNDLE_ID | launch BUNDLE_ID"
+            "Usage: openipa import FILE.ipa | list | libraries BUNDLE_ID | prepare BUNDLE_ID | suffix-id BUNDLE_ID | prefix-id BUNDLE_ID | diagnose BUNDLE_ID | launch BUNDLE_ID"
         ),
     }
 }

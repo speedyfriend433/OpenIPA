@@ -48,3 +48,13 @@ An iOS test referencing `Optional<AppDistributor>` aborted in Swift type resolut
 ## 0.2.0 · Compatibility updates in the library
 
 OpenIPA displays the installed compatibility revision under the bundle identifier. An older app can be updated from its library page without launching the game or enabling input mapping. The app reads the current revision from Rust and refreshes when the window regains focus. A migration test covers an entry without a revision field and verifies that updating leaves the previous selection intact.
+
+The [0.2.0 desktop run](https://github.com/speedyfriend433/OpenIPA/actions/runs/49075870484) passed. A user confirmed a previously failing game ran after the weak framework fix.
+
+## 0.2.1 · Bundle identifiers and launch diagnostics
+
+Added an opt-in identifier suffix for builds that expect the original bundle ID first. Switching in either direction stages and verifies a signed copy before replacing the app. The library key and control layout stay fixed. macOS may use separate containers for the two identifiers.
+
+A generated iOS fixture has a linked library that exits successfully before main when the host identifier has an unexpected prefix. Tests verify a silent exit, successful startup with the suffix, and a return to the original behavior after restoring the default. Local headless tests use a standalone test signature for the fixture. The desktop workflow retains the app sandbox.
+
+Inspect Libraries reports direct links and bundled files. Run Diagnostics now captures both output streams and shows bundled image and initializer traces when available. The launcher distinguishes a missing launch path from a confirmed different app. Only the sample projects and source code are used by the public tests.

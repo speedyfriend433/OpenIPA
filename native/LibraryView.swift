@@ -74,8 +74,13 @@ struct LibraryView: View {
         .onChange(of: library.diagnostic) { showReport = library.diagnostic != nil }
         .sheet(isPresented: $showReport, onDismiss: { library.diagnostic = nil }) {
             VStack(alignment: .leading, spacing: 16) {
-                Label("Startup diagnostics", systemImage: "stethoscope").font(.title2.bold())
-                Text("This separate launch uses native input. Review the output for personal data before sharing.").foregroundStyle(.secondary)
+                if library.inspecting {
+                    Label("Bundled libraries", systemImage: "shippingbox").font(.title2.bold())
+                    Text("This compares linked names with files in the app. A present library may still fail to load at runtime.").foregroundStyle(.secondary)
+                } else {
+                    Label("Startup diagnostics", systemImage: "stethoscope").font(.title2.bold())
+                    Text("This separate launch uses native input. Review the output for personal data before sharing.").foregroundStyle(.secondary)
+                }
                 ScrollView {
                     Text(library.diagnostic ?? "").font(.body.monospaced()).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)

@@ -4,6 +4,7 @@ struct GameView: View {
     let game: Game
     let library: Library
     @ViewState private var profile: Profile
+    @ViewState private var confirmIdentifier = false
     @ViewState private var confirmRemoval = false
 
     init(game: Game, library: Library) {
@@ -20,7 +21,7 @@ struct GameView: View {
                         .resizable().frame(width: 72, height: 72).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(game.name).font(.largeTitle.bold()).lineLimit(2)
-                        Text(game.id).foregroundStyle(.secondary).textSelection(.enabled)
+                        Text(game.usesSuffix ? game.bundleIdentifier : game.id).foregroundStyle(.secondary).textSelection(.enabled)
                         Text("Compatibility revision \(game.layout)").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -30,6 +31,10 @@ struct GameView: View {
                         .keyboardShortcut(.return, modifiers: [])
                         .disabled(library.preparing || library.diagnosing)
                     Menu("Options", systemImage: "ellipsis.circle") {
+                        Button(game.usesSuffix ? "Restore Default Identifier…" : "Use Identifier Suffix…", systemImage: "tag") {
+                            confirmIdentifier = true
+                        }
+                        Button("Inspect Libraries", systemImage: "shippingbox") { library.inspect(game) }
                         Button("Run Diagnostics", systemImage: "stethoscope") { library.diagnose(game) }
                         Button("Show in Finder", systemImage: "folder") {
                             NSWorkspace.shared.activateFileViewerSelecting([game.url])
@@ -65,6 +70,12 @@ struct GameView: View {
         }
         .onChange(of: profile.enabled) { if !profile.enabled { library.controls.stop() } }
         .onChange(of: try? JSONEncoder().encode(profile)) { profile.save(game.id) }
+        .alert(game.usesSuffix ? "Restore the default identifier?" : "Use an identifier suffix?", isPresented: $confirmIdentifier) {
+            Button("Cancel", role: .cancel) {}
+            Button("Apply") { library.changeIdentifier(game) }
+        } message: {
+            Text("Some apps expect their original ID first. OpenIPA will sign this copy as \(game.usesSuffix ? "org.openipa.guest." + game.id : game.id + ".openipa.guest"). Saves and preferences may be separate. Switch back here to use the previous container. Your controls stay the same.")
+        }
         .alert("Move \(game.name) to Trash?", isPresented: $confirmRemoval) {
             Button("Cancel", role: .cancel) {}
             Button("Move to Trash", role: .destructive) { library.remove(game) }

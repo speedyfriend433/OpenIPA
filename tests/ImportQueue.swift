@@ -38,6 +38,31 @@ struct ImportQueue {
         }
         precondition(!library.preparing && library.error == nil && !library.games[0].needsUpdate)
         precondition(library.selected?.name == "Scratchpad")
+        let game = library.games[0]
+        precondition(Library.matches(game.url, bundle: game.url, executable: nil))
+        precondition(Library.matches(game.url, bundle: nil, executable: game.url.appending(path: "Orbit")))
+        precondition(!Library.matches(game.url, bundle: nil, executable: nil))
+        precondition(!Library.matches(game.url, bundle: library.games[1].url, executable: nil))
+        library.inspect(game)
+        for _ in 0..<200 where library.diagnosing {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        guard let report = library.diagnostic else { fatalError("No dependency report") }
+        precondition(report.contains("Required · present\n@executable_path/Score.ios.dylib"))
+        precondition(report.contains("Required · present\n@rpath/Star.framework/Star"))
+        library.diagnostic = nil
+        for suffix in [true, false] {
+            library.changeIdentifier(library.games[0])
+            for _ in 0..<500 where library.preparing {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            precondition(!library.preparing && library.error == nil)
+            precondition(library.games[0].usesSuffix == suffix)
+            precondition(library.games[0].id == game.id && library.games[0].path == game.path)
+            library.reload()
+            precondition(library.games[0].usesSuffix == suffix)
+        }
+        print("Launch identity and bundled library inspection passed")
         print("Manual compatibility update and revision refresh passed")
         print("Mixed file drop, overlapping imports, duplicates and failure recovery passed")
     }

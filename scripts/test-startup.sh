@@ -1,0 +1,59 @@
+#!/bin/bash
+# A small linked library checks the host name before main() can print anything.
+set -eu
+cd "$(dirname "$0")/.."
+temp=$(mktemp -d "$PWD/target/startup.XXXXXXXX")
+trap 'rm -rf "$temp"' EXIT
+export OPENIPA_LIBRARY="$temp/Apps"
+app="$temp/Payload/Probe.app"
+mkdir -p "$app"
+sed -e 's/Orbit/Probe/g' -e 's/example.orbit/example.startup/g' examples/Info.plist > "$app/Info.plist"
+cat > "$temp/Feature.c" <<'C'
+#include <CoreFoundation/CoreFoundation.h>
+#include <unistd.h>
+__attribute__((constructor)) static void check_host(void) {
+    CFStringRef id = CFBundleGetIdentifier(CFBundleGetMainBundle());
+    if (!id || !CFStringHasPrefix(id, CFSTR("org.openipa.example.startup."))) _exit(0);
+}
+int feature(void) { return 42; }
+C
+cat > "$temp/Probe.c" <<'C'
+#include <stdio.h>
+extern int feature(void);
+int main(void) { printf("Result %d\n", feature()); return 0; }
+C
+(
+    if [[ -n ${IOS_DEVELOPER_DIR:-} ]]; then export DEVELOPER_DIR="$IOS_DEVELOPER_DIR"; fi
+    cc=(xcrun --sdk iphoneos clang -target arm64-apple-ios16.0)
+    "${cc[@]}" -dynamiclib -install_name @executable_path/Feature.dylib \
+        "$temp/Feature.c" -framework CoreFoundation -o "$app/Feature.dylib"
+    "${cc[@]}" "$temp/Probe.c" "$app/Feature.dylib" -o "$app/Probe"
+)
+(cd "$temp" && /usr/bin/zip -qr Probe.ipa Payload)
+cli=target/release/openipa
+id=org.openipa.example.startup
+"$cli" import "$temp/Probe.ipa"
+installed="$OPENIPA_LIBRARY/$id/Game.app"
+check() {
+    codesign --verify --strict --deep "$installed"
+    # In headless tests run only the generated fixture without GUI entitlements.
+    if [[ $mode != --windows ]]; then codesign -fs - "$installed"; fi
+    report=$("$cli" diagnose "$id")
+    echo "$report"
+    grep -q 'exit code 0' <<< "$report"
+    grep -q 'Loaded from this app.*Feature.dylib' <<< "$report"
+    grep -q 'Initializers started.*Feature.dylib' <<< "$report"
+    if [[ $1 == ready ]]; then
+        grep -q 'Result 42' <<< "$report"
+    elif grep -q 'Result 42' <<< "$report"; then
+        echo "Unexpectedly reached main" >&2
+        exit 1
+    fi
+}
+mode=${1:-}
+check closed
+"$cli" suffix-id "$id"
+check ready
+"$cli" prefix-id "$id"
+check closed
+echo 'Bundled library startup trace and identifier round trip passed'
