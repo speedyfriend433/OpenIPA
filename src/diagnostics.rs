@@ -12,11 +12,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-const LIMIT: usize = 4096;
+const LIMIT: usize = 16 * 1024;
+const READ_SIZE: usize = 4096;
 
 #[derive(Default)]
 struct Capture {
-    output: VecDeque<u8>,
+    head: Vec<u8>,
+    tail: VecDeque<u8>,
+    omitted: bool,
+    exception: Option<String>,
     partial: Vec<u8>,
     images: Vec<String>,
     initializers: Vec<String>,
@@ -24,8 +28,13 @@ struct Capture {
 
 impl Capture {
     fn append(&mut self, bytes: &[u8]) {
-        self.output.extend(bytes);
-        self.output.drain(..self.output.len().saturating_sub(LIMIT));
+        let n = (LIMIT - self.head.len()).min(bytes.len());
+        self.head.extend_from_slice(&bytes[..n]);
+        self.tail.extend(&bytes[n..]);
+        if self.tail.len() > LIMIT {
+            self.omitted = true;
+            self.tail.drain(..self.tail.len() - LIMIT);
+        }
     }
 
     // dyld interleaves image records, initializer messages and real errors.
@@ -77,6 +86,12 @@ impl Capture {
             if chunk.ends_with(b"\n") || self.partial.len() >= LIMIT {
                 let mut line = std::mem::take(&mut self.partial);
                 if !self.trace(&line, app) {
+                    let text = String::from_utf8_lossy(&line);
+                    if text.contains("reason:")
+                        || text.contains("Terminating app due to uncaught exception")
+                    {
+                        self.exception = Some(text.trim().chars().take(2048).collect());
+                    }
                     self.append(&line);
                 }
                 line.clear();
@@ -86,12 +101,13 @@ impl Capture {
     }
 
     fn text(&self) -> String {
-        let mut tail = self.output.clone();
-        tail.extend(&self.partial);
-        tail.drain(..tail.len().saturating_sub(LIMIT));
-        String::from_utf8_lossy(tail.make_contiguous())
-            .trim()
-            .to_string()
+        let mut bytes = self.head.clone();
+        if self.omitted {
+            bytes.extend_from_slice(b"\n[... middle of output omitted ...]\n");
+        }
+        bytes.extend(&self.tail);
+        bytes.extend(&self.partial);
+        String::from_utf8_lossy(&bytes).trim().to_string()
     }
 }
 
@@ -103,7 +119,7 @@ fn drain(
     let buffer = capture.clone();
     let app = app.map(Path::to_owned);
     let reader = thread::spawn(move || {
-        let mut bytes = [0; LIMIT];
+        let mut bytes = [0; READ_SIZE];
         while let Ok(size) = input.read(&mut bytes) {
             if size == 0 {
                 break;
@@ -161,6 +177,9 @@ fn observe(command: &mut Command, app: &Path) -> Result<String> {
     };
     let mut sections = vec![summary];
     let err = stderr.lock().unwrap();
+    if let Some(reason) = &err.exception {
+        sections.push(format!("Exception detail\n{reason}"));
+    }
     if err.images.is_empty() {
         sections.push(
             "No bundled image trace available. Use Inspect Libraries to check the installed files."
@@ -243,13 +262,36 @@ mod tests {
     }
 
     #[test]
+    fn preserves_exception_amid_long_stack_traces() {
+        let mut log = Capture::default();
+        let app = Some(Path::new("/App"));
+        log.receive(b"Starting app\n", app);
+        for _ in 0..5000 {
+            log.receive(b"Startup line\n", app);
+        }
+        let reason = b"Terminating app due to uncaught exception 'NSException', reason: 'test'\n";
+        for part in reason.chunks(4) {
+            log.receive(part, app);
+        }
+        for _ in 0..5000 {
+            log.receive(b"UIKit stack frame\n", app);
+        }
+        log.receive(b"terminated", app);
+        assert!(log.text().starts_with("Starting app"));
+        assert!(log.text().ends_with("terminated"));
+        assert!(log.exception.as_deref().unwrap().contains("reason: 'test'"));
+    }
+
+    #[test]
     fn bounded_tail() {
         let mut log = Capture::default();
         for _ in 0..5 {
             log.receive(&[b'a'; LIMIT], Some(Path::new("/App")));
         }
         log.receive(b"last", Some(Path::new("/App")));
-        assert_eq!(log.text().len(), LIMIT);
-        assert!(log.text().ends_with("last"));
+        let text = log.text();
+        assert!(text.len() < LIMIT * 2 + 100);
+        assert!(text.contains("middle of output omitted"));
+        assert!(text.ends_with("last"));
     }
 }

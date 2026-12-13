@@ -68,3 +68,11 @@ The [0.2.1 desktop run](https://github.com/speedyfriend433/OpenIPA/actions/runs/
 The supplied 1024-pixel artwork is in `assets/OpenIPA.png`. Both builds package it as a macOS icon with standard and Retina sizes before signing. The integration test looks up the icon through the built app's Info.plist and decodes each representation with ImageIO.
 
 The [first extended input run](https://github.com/speedyfriend433/OpenIPA/actions/runs/49077275919) stopped with the launcher still in front after Play. The desktop test now runs the release executable as a child of the test runner with console output attached and reports the launcher's visible messages if Play fails.
+
+## 0.2.2 · Suffix by default
+
+A user confirmed that putting the original identifier first restored startup for two games with bundled libraries. New imports use the suffix by default. Older copies keep their selected identifier through upgrades. Tests cover a fresh installation, a migrated legacy app, a silent library exit with the prefix and successful startup after switching back.
+
+The previous 4 KiB error buffer could lose the exception reason at the top of a long trace. Diagnostics now preserve the beginning and end of both streams and a short exception excerpt. Copy Report is a manual action. No reports are uploaded.
+
+The [desktop input run](https://github.com/speedyfriend433/OpenIPA/actions/runs/49077920667) reached five hits from five key events. The right-click missed the sixth target. The mapper now waits until the secondary button is released before sending a short primary tap.

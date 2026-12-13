@@ -20,6 +20,12 @@ struct Input {
         precondition(Set(sizes).isSuperset(of: [16, 32, 64, 128, 256, 512, 1024]))
         print("Verified packaged OpenIPA icon representations", sizes.sorted())
 
+        var click = Controls.SecondaryClick()
+        precondition(!click.sample(false))
+        for _ in 0..<30 { precondition(!click.sample(true)) }
+        precondition(click.sample(false))
+        for _ in 0..<10 { _ = click.sample(false) }
+        precondition(!click.sample(false))
         let controller = GCController.withExtendedGamepad()
         guard let pad = controller.extendedGamepad else { fatalError("No extended gamepad") }
         let buttons = [pad.buttonA, pad.buttonB, pad.buttonX, pad.buttonY, pad.leftShoulder, pad.rightShoulder]

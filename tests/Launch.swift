@@ -12,7 +12,7 @@ struct Launch {
             print("Opening \(executable.path)")
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.createsNewApplicationInstance = true
-            let isOrbit = Bundle(url: url)?.bundleIdentifier == "org.openipa.guest.org.openipa.example.orbit"
+            let isOrbit = Bundle(url: url)?.bundleIdentifier == "org.openipa.example.orbit.openipa.guest"
             if isOrbit { configuration.arguments = ["--test-controls"] }
             let app = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
             defer { app.terminate() }

@@ -51,7 +51,8 @@ struct ImportQueue {
         precondition(report.contains("Required · present\n@executable_path/Score.ios.dylib"))
         precondition(report.contains("Required · present\n@rpath/Star.framework/Star"))
         library.diagnostic = nil
-        for suffix in [true, false] {
+        precondition(library.games.allSatisfy(\.usesSuffix))
+        for suffix in [false, true] {
             library.changeIdentifier(library.games[0])
             for _ in 0..<500 where library.preparing {
                 try await Task.sleep(for: .milliseconds(50))

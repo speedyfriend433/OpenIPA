@@ -51,9 +51,9 @@ check() {
     fi
 }
 mode=${1:-}
-check closed
-"$cli" suffix-id "$id"
 check ready
 "$cli" prefix-id "$id"
 check closed
+"$cli" suffix-id "$id"
+check ready
 echo 'Bundled library startup trace and identifier round trip passed'

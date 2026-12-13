@@ -40,7 +40,7 @@ Press **Play** to apply the layout and keep OpenIPA open. Mapped controls requir
 | WASD | Left stick or D-pad | Drag from the stick origin |
 | Left click and drag | | Direct pointer |
 
-Try the six actions in order in Orbit. Hold a key to hold the pointer down. Buttons take priority over movement and the stick resumes when released. One pointer is supported, so simultaneous multi-touch gestures are unavailable.
+Try the six actions in order in Orbit. Hold a key to hold the pointer down. A right-click triggers a tap on release. Buttons take priority over movement and the stick resumes when released. One pointer is supported, so simultaneous multi-touch gestures are unavailable.
 
 ## Compatibility
 
@@ -60,7 +60,7 @@ scripts/test.sh --windows
 
 The first integration command builds the launcher, Orbit and a SwiftUI iOS text editor called Scratchpad. It imports Orbit into a temporary library, checks its embedded framework and signatures, and tests input with a GameController snapshot. The windowed run also opens all three apps in a logged-in desktop session and checks for normal on-screen windows. It exercises the polling loop with simulated button states and a GameController snapshot against Orbit when the test process has Accessibility access. A skip in the logs means live input delivery was unverified.
 
-To try the SwiftUI sample separately, run `scripts/scratchpad.sh` and drag `target/scratchpad/Scratchpad.ipa` into OpenIPA. The batch tests mix both apps with damaged and duplicate files. A separate AppKit drag test is restricted to GitHub-hosted macOS runners.
+To try the SwiftUI sample separately, run `scripts/scratchpad.sh` and drag `target/scratchpad/Scratchpad.ipa` into OpenIPA. The batch tests mix both apps with damaged and duplicate files. A separate GitHub-hosted desktop test drags both samples into the launcher, enables Map controls, presses Play and sends keyboard and right-click events through WindowServer.
 
 To select an iPhone SDK separately from the active Mac toolchain, set `IOS_DEVELOPER_DIR` for the test script or `DEVELOPER_DIR` for the example script to the Xcode Developer directory.
 
@@ -79,11 +79,11 @@ See the [work log](WORKLOG.md), [commit history](https://github.com/speedyfriend
 
 Select **… → Inspect Libraries** to compare the main executable’s local dependencies with files in the installed app. This check runs without launching the app. It checks common bundle locations for `@rpath` references. A library without a direct reference can still load through another framework. An optional library can be absent.
 
-Quit the guest, open its **…** menu and select **Run Diagnostics**. This launches the signed executable directly with native input, separately from the normal Play path. A direct launch can behave differently from Launch Services. After eight seconds a running guest stays open. If the guest closes earlier, the report shows its exit code or signal. It includes the last 4 KiB each of standard output and standard error. When available, the report lists up to 32 local images and 32 images whose initializers started, as reported by the dynamic loader. An initializer can stop the app before the main program runs, even with exit code 0. Missing trace data is inconclusive. The diagnostic buffer stays in memory. Review any output for private details before sharing.
+Quit the guest, open its **…** menu and select **Run Diagnostics**. This launches the signed executable directly with native input, separately from the normal Play path. A direct launch can behave differently from Launch Services. After eight seconds a running guest stays open. If the guest closes earlier, the report shows its exit code or signal. It retains the first and last 16 KiB of each output stream, with a separate excerpt for exception reasons. Use **Copy Report** to put the result on your clipboard. When available, the report lists up to 32 local images and 32 images whose initializers started, as reported by the dynamic loader. An initializer can stop the app before the main program runs, even with exit code 0. Missing trace data is inconclusive. The diagnostic buffer stays in memory. Review any output for private details before sharing.
 
 ### Bundle identifier compatibility
 
-By default a game with ID `com.example.game` runs as `org.openipa.guest.com.example.game`. Some development builds expect the original identifier at the start. Quit the game and choose **… → Use Identifier Suffix… → Apply** to try `com.example.game.openipa.guest`. Press **Play** after the change. **Restore Default Identifier…** reverses it. Both options keep the original IPA, linked libraries and control layout intact. macOS can use a different sandbox container for each ID. Saves and preferences are not copied between them.
+New imports run with the original identifier first. For example, `com.example.game` becomes `com.example.game.openipa.guest`. Older installations keep their current identifiers, even when updated. Quit the game and choose **… → Use Identifier Suffix… → Apply** to switch a previous installation. **Use Legacy Identifier Prefix…** restores `org.openipa.guest.com.example.game`. Press **Play** after the change. Apps already using the reserved `org.openipa.guest.` prefix retain prefix mode to prevent identifier collisions. Both options keep the original IPA, linked libraries and control layout intact. macOS can use a different sandbox container for each ID. Saves and preferences are not copied between them.
 
 The CLI equivalents are `suffix-id BUNDLE_ID` and `prefix-id BUNDLE_ID`. Quit the app first and use the original ID from `list`.
 

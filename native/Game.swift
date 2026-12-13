@@ -8,6 +8,7 @@ struct Game: Decodable, Identifiable, Hashable {
     let layout: UInt32
 
     let bundleIdentifier: String
+    var supportsSuffix: Bool { !id.lowercased().hasPrefix("org.openipa.guest.") }
     var usesSuffix: Bool { bundleIdentifier == id + ".openipa.guest" }
 
     private enum CodingKeys: String, CodingKey { case id, name, version, path, layout }
@@ -23,7 +24,7 @@ struct Game: Decodable, Identifiable, Hashable {
         // Bundle(url:) can cache values across an atomic app replacement.
         let plist = URL(filePath: path).appending(path: "Info.plist")
         let info = try? PropertyListDecoder().decode(AppInfo.self, from: Data(contentsOf: plist))
-        bundleIdentifier = info?.CFBundleIdentifier ?? "org.openipa.guest." + id
+        bundleIdentifier = info?.CFBundleIdentifier ?? (id.lowercased().hasPrefix("org.openipa.guest.") ? "org.openipa.guest." + id : id + ".openipa.guest")
     }
 
     var needsUpdate: Bool { layout < oi_layout_version() }

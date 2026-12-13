@@ -6,6 +6,23 @@ final class Controls {
     private var task: Task<Void, Never>?
     private var state = OIPointer()
     private var frame = CGRect.zero
+    private var secondary = SecondaryClick()
+
+    // UIKit can ignore a mapped primary click while the physical secondary
+    // button is down. Emit one short tap after the secondary button goes up.
+    struct SecondaryClick {
+        private var pressed = false
+        private var remaining = 0
+
+        mutating func sample(_ down: Bool) -> Bool {
+            defer { pressed = down }
+            if down { remaining = 0; return false }
+            if pressed { remaining = 5 }
+            guard remaining > 0 else { return false }
+            remaining -= 1
+            return true
+        }
+    }
     private var app: NSRunningApplication?
     private var points: [OIPoint] = []
 
@@ -14,6 +31,7 @@ final class Controls {
         task = nil
         if let app, !app.isTerminated { release(app.processIdentifier) }
         state = OIPointer()
+        secondary = SecondaryClick()
         app = nil
         GCController.shouldMonitorBackgroundEvents = false
     }
@@ -30,6 +48,7 @@ final class Controls {
                 if app.isActive {
                     self.tick(app.processIdentifier, profile)
                 } else {
+                    self.secondary = SecondaryClick()
                     self.release(app.processIdentifier)
                 }
                 try? await Task.sleep(for: .milliseconds(app.isActive ? 8 : 150))
@@ -39,21 +58,21 @@ final class Controls {
     }
 
     // Read only the configured keys while the selected game has focus.
-    private static func hardware() -> (UInt32, OIPoint) {
-        sample(pad: GCController.controllers().first(where: { $0.extendedGamepad != nil })?.extendedGamepad,
-               rightClick: CGEventSource.buttonState(.combinedSessionState, button: .right)) {
+    private func hardware() -> (UInt32, OIPoint) {
+        Self.sample(pad: GCController.controllers().first(where: { $0.extendedGamepad != nil })?.extendedGamepad,
+               rightClick: secondary.sample(CGEventSource.buttonState(.combinedSessionState, button: .right))) {
             CGEventSource.keyState(.combinedSessionState, key: $0)
         }
     }
 
-    private let read: @MainActor () -> (UInt32, OIPoint)
+    private let read: (@MainActor () -> (UInt32, OIPoint))?
 
-    init(read: @escaping @MainActor () -> (UInt32, OIPoint) = Controls.hardware) {
+    init(read: (@MainActor () -> (UInt32, OIPoint))? = nil) {
         self.read = read
     }
 
     private func tick(_ pid: pid_t, _ profile: Profile) {
-        let (mask, axis) = read()
+        let (mask, axis) = read?() ?? hardware()
         if state.owner == 0 {
             guard mask != 0 || hypot(axis.x, axis.y) > 0.18,
                   let area = Self.contentFrame(pid, inset: profile.topInset) else { return }

@@ -85,6 +85,19 @@ fn staging(library: &Path) -> Result<Stage> {
     Ok(Stage(dir))
 }
 
+// Keep the old prefix namespace disjoint from new suffixed identifiers.
+fn supports_suffix(id: &str) -> bool {
+    !id.to_ascii_lowercase().starts_with("org.openipa.guest.")
+}
+
+fn guest_id(id: &str, suffix: bool) -> String {
+    if suffix {
+        format!("{id}.openipa.guest")
+    } else {
+        format!("org.openipa.guest.{id}")
+    }
+}
+
 pub fn install(ipa: &Path, library: &Path) -> Result<Game> {
     fs::create_dir_all(library)?;
     let stage = staging(library)?;
@@ -125,7 +138,7 @@ pub fn install(ipa: &Path, library: &Path) -> Result<Game> {
     for (key, value) in [
         (
             "CFBundleIdentifier",
-            format!("org.openipa.guest.{}", game.id),
+            guest_id(&game.id, supports_suffix(&game.id)),
         ),
         ("CFBundlePackageType", "APPL".into()),
     ] {
@@ -180,7 +193,7 @@ fn prepare(library: &Path, id: &str) -> Result<Game> {
     prepare_as(library, id, None)
 }
 
-// Alternate bundle naming is opt-in. Keep the library key and control layout
+// Only change an existing identifier by explicit request. Keep the library key and control layout
 // stable. Info.plist in the signed bundle is the only source of the live ID.
 fn prepare_as(library: &Path, id: &str, suffix: Option<bool>) -> Result<Game> {
     let mut game = list(library)?
@@ -198,14 +211,10 @@ fn prepare_as(library: &Path, id: &str, suffix: Option<bool>) -> Result<Game> {
     let mut new_id = None;
     if let Some(suffix) = suffix {
         ensure!(
-            !suffix || !id.to_ascii_lowercase().starts_with("org.openipa.guest."),
+            !suffix || supports_suffix(id),
             "Reserved OpenIPA identifier"
         );
-        let requested = if suffix {
-            format!("{id}.openipa.guest")
-        } else {
-            format!("org.openipa.guest.{id}")
-        };
+        let requested = guest_id(id, suffix);
         let plist = app.join("Info.plist");
         ensure!(plist.symlink_metadata()?.is_file(), "Invalid Info.plist");
         if field(&plist, "CFBundleIdentifier")? != requested {

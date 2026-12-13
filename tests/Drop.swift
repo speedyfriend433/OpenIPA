@@ -165,7 +165,13 @@ final class Drop: NSView, NSDraggingSource {
             guard let down = event(down: true), let up = event(down: false) else { fatalError("Missing input event") }
             down.post(tap: .cghidEventTap)
             try? await Task.sleep(for: .milliseconds(180))
-            up.post(tap: .cghidEventTap)
+            if key == nil {
+                let pressed = CGEventSource.buttonState(.combinedSessionState, button: .right)
+                up.post(tap: .cghidEventTap)
+                precondition(pressed, "WindowServer did not register secondary button down")
+            } else {
+                up.post(tap: .cghidEventTap)
+            }
             var title = ""
             for _ in 0..<25 {
                 try await Task.sleep(for: .milliseconds(80))

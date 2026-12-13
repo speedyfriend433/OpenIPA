@@ -86,8 +86,15 @@ struct LibraryView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding().background(.quaternary, in: .rect(cornerRadius: 12))
-                Button("Done") { showReport = false }.keyboardShortcut(.defaultAction)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                HStack {
+                    Button("Copy Report", systemImage: "doc.on.doc") {
+                        guard let report = library.diagnostic else { return }
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(report, forType: .string)
+                    }
+                    Spacer()
+                    Button("Done") { showReport = false }.keyboardShortcut(.defaultAction)
+                }
             }.padding(24).frame(width: 580, height: 390)
         }
         .onChange(of: library.error) { notice = library.error != nil }
