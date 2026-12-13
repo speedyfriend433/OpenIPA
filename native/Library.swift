@@ -5,7 +5,13 @@ import UniformTypeIdentifiers
 final class Library {
     var games: [Game] = []
     var selection: String?
-    var busy = false
+    private let root: URL
+    private(set) var installing: String?
+    var busy: Bool { installing != nil }
+    private var pending = [URL]()
+
+    init(root: URL = Core.root) { self.root = root }
+
     var error: String?
     let controls = Controls()
 
@@ -13,31 +19,52 @@ final class Library {
 
     func reload() {
         do {
-            games = try Core.call("list")
+            games = try Core.call("list", root: root)
             if selected == nil { selection = games.first?.id }
         } catch { self.error = error.localizedDescription }
     }
 
     func choose() {
         let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
         panel.allowedContentTypes = [UTType(filenameExtension: "ipa") ?? .archive]
         panel.message = "Choose a trusted, unencrypted iOS device build. OpenIPA adapts and signs a local copy."
-        if panel.runModal() == .OK, let url = panel.url { add(url) }
+        if panel.runModal() == .OK { enqueue(panel.urls) }
     }
 
-    func add(_ url: URL) {
-        guard !busy else { return }
-        busy = true
-        Task {
-            defer { busy = false }
+    // Finder and the file picker share one queue. A second drop during a
+    // large import is appended, and one failed file never cancels the batch.
+    @discardableResult
+    func enqueue(_ urls: [URL]) -> Bool {
+        let ipas = urls.filter { $0.isFileURL && $0.pathExtension.lowercased() == "ipa" }
+        guard !ipas.isEmpty else {
+            error = "Choose one or more .ipa files from Finder."
+            return false
+        }
+        pending.append(contentsOf: ipas)
+        guard !busy else { return true }
+        installing = ipas[0].lastPathComponent
+        Task { await drain() }
+        return true
+    }
+
+    private func drain() async {
+        var failures = [String]()
+        while !pending.isEmpty {
+            let url = pending.removeFirst()
+            installing = url.lastPathComponent
             do {
-                let game: Game = try await Task.detached(priority: .userInitiated) {
-                    try Core.call("import", url.path) as Game
+                let game: Game = try await Task.detached(priority: .userInitiated) { [root] in
+                    let granted = url.startAccessingSecurityScopedResource()
+                    defer { if granted { url.stopAccessingSecurityScopedResource() } }
+                    return try Core.call("import", url.path, root: root) as Game
                 }.value
                 reload()
                 selection = game.id
-            } catch { self.error = error.localizedDescription }
+            } catch { failures.append("\(url.lastPathComponent) — \(error.localizedDescription)") }
         }
+        installing = nil
+        if !failures.isEmpty { error = failures.joined(separator: "\n\n") }
     }
 
     func launch(_ game: Game, profile: Profile) {

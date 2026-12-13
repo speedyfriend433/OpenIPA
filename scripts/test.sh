@@ -3,6 +3,11 @@ set -eu
 cd "$(dirname "$0")/.."
 cargo test --locked
 scripts/build.sh --example
+if [[ -n ${IOS_DEVELOPER_DIR:-} ]]; then
+    DEVELOPER_DIR="$IOS_DEVELOPER_DIR" scripts/scratchpad.sh
+else
+    scripts/scratchpad.sh
+fi
 temp=$(mktemp -d "$PWD/target/check.XXXXXXXX")
 trap 'rm -rf "$temp"' EXIT
 export OPENIPA_LIBRARY="$temp/Apps"
@@ -20,10 +25,18 @@ vtool -show-build "$app/Frameworks/Star.framework/Star" | grep -q MACCATALYST
 vtool -show-build "$app/Orbit" | grep -q MACCATALYST
 target/release/openipa list | grep -q org.openipa.example.orbit
 test "$(ls -A "$OPENIPA_LIBRARY")" = org.openipa.example.orbit
+"${swift[@]}" -import-objc-header native/OpenIPA.h native/{Profile,Controls,Core,Game,Library}.swift tests/ImportQueue.swift \
+    target/release/libopenipa.a -o "$temp/QueueCheck"
+"$temp/QueueCheck" "$temp" target/example/Orbit.ipa target/scratchpad/Scratchpad.ipa
 "${swift[@]}" -import-objc-header native/OpenIPA.h native/{Profile,Controls}.swift tests/Launch.swift \
     target/release/libopenipa.a -o "$temp/Launch"
+"${swift[@]}" -import-objc-header native/OpenIPA.h native/{Profile,Controls,Core,Game}.swift tests/Drop.swift \
+    target/release/libopenipa.a -o "$temp/Drop"
 if [[ ${1:-} == --windows ]]; then
     "$app/Orbit" --probe | grep -q 'UIViewController GCController org.openipa.guest.org.openipa.example.orbit'
-    "$temp/Launch" "$PWD/dist/OpenIPA.app" "$app"
+    "$temp/Launch" "$PWD/dist/OpenIPA.app" "$app" "$temp/Queue/org.openipa.example.scratchpad/Game.app"
+    if [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
+        "$temp/Drop" "$PWD/dist/OpenIPA.app" "$PWD/target/example/Orbit.ipa" "$PWD/target/scratchpad/Scratchpad.ipa"
+    fi
 fi
 echo 'Checks passed'

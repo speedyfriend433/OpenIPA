@@ -2,6 +2,7 @@ import SwiftUI
 
 struct LibraryView: View {
     @Bindable var library: Library
+    @ViewState private var hovering = false
     @ViewState private var notice = false
     @ViewState private var search = ""
 
@@ -30,8 +31,8 @@ struct LibraryView: View {
                     .disabled(library.busy).controlSize(.large).padding()
             }
         } detail: {
-            if library.busy {
-                ProgressView("Preparing app…")
+            if let file = library.installing {
+                ProgressView("Installing \(file)…").padding()
             } else if let game = library.selected {
                 GameView(game: game, library: library).id(game.id)
             } else {
@@ -39,16 +40,34 @@ struct LibraryView: View {
                     Label("Your iOS library", systemImage: "square.stack.3d.up.fill")
                         .symbolRenderingMode(.hierarchical).foregroundStyle(.teal)
                 } description: {
-                    Text("Import a trusted, unencrypted IPA to prepare a local copy for Apple silicon.")
+                    Text("Drop trusted, unencrypted .ipa files here from Finder to install them.")
                         .frame(maxWidth: 330)
                 } actions: {
                     if let demo = Bundle.main.url(forResource: "Orbit", withExtension: "ipa") {
-                        Button("Try Orbit", systemImage: "star.fill") { library.add(demo) }
+                        Button("Try Orbit", systemImage: "star.fill") { library.enqueue([demo]) }
                             .controlSize(.large)
                     }
                     Button("Import IPA…", action: library.choose)
                         .buttonStyle(.borderedProminent).controlSize(.large)
                 }
+            }
+        }
+        .contentShape(.rect)
+        .dropDestination(for: URL.self, action: { urls, _ in
+            guard library.enqueue(urls) else { return false }
+            search = ""
+            return true
+        }, isTargeted: { hovering = $0 })
+        .overlay {
+            if hovering {
+                RoundedRectangle(cornerRadius: 18)
+                    .fill(.regularMaterial)
+                    .strokeBorder(.teal, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
+                    .overlay {
+                        Label("Drop to install IPAs", systemImage: "square.and.arrow.down.fill")
+                            .font(.title.bold()).foregroundStyle(.primary)
+                    }
+                    .padding(14).allowsHitTesting(false)
             }
         }
         .onChange(of: library.error) { notice = library.error != nil }
