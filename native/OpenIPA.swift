@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct OpenIPA: App {
+    @Environment(\.scenePhase) private var phase
     @ViewState private var library = Library()
 
     var body: some Scene {
@@ -9,6 +10,9 @@ struct OpenIPA: App {
             LibraryView(library: library)
                 .frame(minWidth: 810, minHeight: 590)
                 .onAppear(perform: library.reload)
+                .onChange(of: phase) {
+                    if phase == .active && !library.busy && !library.preparing { library.reload() }
+                }
                 .onDisappear { library.controls.stop() }
         }
         .defaultSize(width: 960, height: 690)

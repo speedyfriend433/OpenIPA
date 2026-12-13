@@ -25,6 +25,20 @@ struct ImportQueue {
         precondition(library.selected?.name == "Scratchpad")
         precondition(library.error?.contains("invalid.ipa") == true)
         precondition(library.error?.contains("Already installed") == true)
+        let metadata = library.games[0].url.deletingLastPathComponent().appending(path: "app.json")
+        var record = try JSONSerialization.jsonObject(with: Data(contentsOf: metadata)) as! [String: Any]
+        record.removeValue(forKey: "layout")
+        try JSONSerialization.data(withJSONObject: record).write(to: metadata)
+        library.reload()
+        precondition(library.games[0].needsUpdate)
+        library.error = nil
+        library.update(library.games[0])
+        for _ in 0..<500 where library.preparing {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        precondition(!library.preparing && library.error == nil && !library.games[0].needsUpdate)
+        precondition(library.selected?.name == "Scratchpad")
+        print("Manual compatibility update and revision refresh passed")
         print("Mixed file drop, overlapping imports, duplicates and failure recovery passed")
     }
 }

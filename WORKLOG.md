@@ -44,3 +44,7 @@ Added an early-exit notification and an optional diagnostic launch that reports 
 ### Swift metadata in weak imports
 
 An iOS test referencing `Optional<AppDistributor>` aborted in Swift type resolution after Catalyst conversion on macOS 27.3. The iOS MarketplaceKit path failed to resolve, while the versioned Apple system framework provided the metadata. The importer now maps that exact weak dependency to the versioned framework. Play checks older main executables and upgrades the staged app if affected. A standalone metadata-only probe tests both fresh import and migration. This makes no distribution query and does not implement or guarantee any marketplace service.
+
+## 0.2.0 · Compatibility updates in the library
+
+OpenIPA displays the installed compatibility revision under the bundle identifier. An older app can be updated from its library page without launching the game or enabling input mapping. The app reads the current revision from Rust and refreshes when the window regains focus. A migration test covers an entry without a revision field and verifies that updating leaves the previous selection intact.

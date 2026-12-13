@@ -21,7 +21,7 @@ Only import trusted builds you have permission to run. Imported apps execute nat
 
 ### Updating from early builds
 
-Quit the old OpenIPA, open the current build and press **Play**. The launcher checks installations created before loose dynamic libraries were supported. If needed, it adapts a staged copy, verifies signatures and swaps in the repaired app. It preserves the game identifier, preferences and saved layout. Reimporting is unnecessary. The first launch after updating may take longer for a large app.
+Quit the old OpenIPA, open the current build and press **Play**. Each library entry shows a compatibility revision. Revision 2 includes the loose-library and Swift metadata fixes. When a newer revision is available, **Update Now** applies it without launching the app. Play also checks older installations automatically. If needed, it adapts a staged copy, verifies signatures and swaps in the repaired app. It preserves the game identifier, preferences and saved layout. Reimporting is unnecessary. The first launch after updating may take longer for a large app.
 
 ## Map controls
 

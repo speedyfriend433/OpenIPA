@@ -21,6 +21,7 @@ struct GameView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(game.name).font(.largeTitle.bold()).lineLimit(2)
                         Text(game.id).foregroundStyle(.secondary).textSelection(.enabled)
+                        Text("Compatibility revision \(game.layout)").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     if library.preparing || library.diagnosing { ProgressView().controlSize(.small) }
@@ -35,6 +36,15 @@ struct GameView: View {
                         }
                         Button("Move to Trash…", systemImage: "trash", role: .destructive) { confirmRemoval = true }
                     }.disabled(library.preparing || library.diagnosing).labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
+                }
+                if game.needsUpdate {
+                    HStack {
+                        Label("A compatibility update will apply when you press Play.", systemImage: "arrow.triangle.2.circlepath")
+                        Spacer()
+                        Button("Update Now") { library.update(game) }
+                            .disabled(library.preparing || library.diagnosing)
+                    }
+                    .padding(14).background(.teal.opacity(0.1), in: .rect(cornerRadius: 12))
                 }
                 Divider()
                 Toggle(isOn: $profile.enabled) {

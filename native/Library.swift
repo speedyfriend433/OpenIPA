@@ -70,12 +70,24 @@ final class Library {
         if !failures.isEmpty { error = failures.joined(separator: "\n\n") }
     }
 
+    func update(_ game: Game) {
+        prepare(game, launchWith: nil)
+    }
+
     func launch(_ game: Game, profile: Profile) {
-        guard !preparing else { return }
         if profile.enabled && !AXIsProcessTrusted() {
             let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
             _ = AXIsProcessTrustedWithOptions(options)
             error = "Mapped controls need Accessibility in System Settings → Privacy & Security. Enable OpenIPA and relaunch it, or turn off mapping for native input."
+            return
+        }
+        prepare(game, launchWith: profile)
+    }
+
+    private func prepare(_ game: Game, launchWith profile: Profile?) {
+        guard !preparing && !diagnosing else { return }
+        if game.needsUpdate && !NSRunningApplication.runningApplications(withBundleIdentifier: "org.openipa.guest." + game.id).isEmpty {
+            error = "Quit \(game.name) before applying its compatibility update."
             return
         }
         preparing = true
@@ -85,6 +97,10 @@ final class Library {
                 let ready: Game = try await Task.detached(priority: .userInitiated) { [root] in
                     try Core.call("prepare", game.id, root: root) as Game
                 }.value
+                if let index = games.firstIndex(where: { $0.id == ready.id }) {
+                    games[index] = ready
+                }
+                guard let profile else { return }
                 let app = try await NSWorkspace.shared.openApplication(at: ready.url, configuration: .init())
                 guard app.bundleURL?.resolvingSymlinksInPath().path == game.url.resolvingSymlinksInPath().path else {
                     error = "macOS opened a different copy. Quit it and launch this one again."
@@ -109,7 +125,7 @@ final class Library {
         }
         diagnosing = true
         Task {
-            defer { diagnosing = false }
+            defer { diagnosing = false; reload() }
             do {
                 diagnostic = try await Task.detached(priority: .userInitiated) { [root] in
                     try Core.call("diagnose", game.id, root: root) as String

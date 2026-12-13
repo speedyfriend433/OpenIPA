@@ -50,6 +50,11 @@ pub struct Game {
 
 const LAYOUT: u32 = 2;
 
+#[unsafe(no_mangle)]
+pub extern "C" fn oi_layout_version() -> u32 {
+    LAYOUT
+}
+
 struct Stage(PathBuf);
 impl Drop for Stage {
     fn drop(&mut self) {

@@ -1,6 +1,7 @@
 #include <stdint.h>
 
 char * _Nonnull oi_request(const char * _Nonnull action, const char * _Nonnull arg, const char * _Nonnull root);
+uint32_t oi_layout_version(void);
 void oi_free(char * _Nonnull ptr);
 
 typedef struct { double x, y; } OIPoint;
