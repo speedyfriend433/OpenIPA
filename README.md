@@ -27,6 +27,8 @@ Quit the old OpenIPA, open the current build and press **Play**. Each library en
 
 Leave **Map controls** off to use standard Mac pointer input and the game's built-in keyboard or controller support. To map taps and movement, enable it, choose an action, then click a target on the grid or adjust its sliders. The map represents the game window's content. Set the title bar height to zero in full screen. Each app has its own saved layout.
 
+Select any of the six tap actions and choose a **Key or mouse** input and a **Controller** button. The controller menu includes both shoulders and both triggers. **Mouse 2** means right-click. Choose **Off** to disable one source for an action. Choosing an input already assigned to another action swaps the two. Keyboard labels refer to physical US key positions. WASD, the left stick and the D-pad are reserved for movement. Use **Reset layout** to restore the defaults below.
+
 Press **Play** to apply the layout and keep OpenIPA open. Mapped controls require macOS Accessibility access for OpenIPA. If prompted, review that permission in System Settings → Privacy & Security → Accessibility. The mapper reads the listed keys only while the selected game is active. Mapped clicks move the system pointer. Keep the target area visible. It does not suppress the game's native input, so disable mapping if actions fire twice.
 
 | Keyboard or mouse | Extended gamepad | Default Orbit target |
@@ -58,7 +60,7 @@ scripts/test.sh
 scripts/test.sh --windows
 ```
 
-The first integration command builds the launcher, Orbit and a SwiftUI iOS text editor called Scratchpad. It imports Orbit into a temporary library, checks its embedded framework and signatures, and tests input with a GameController snapshot. The windowed run also opens all three apps in a logged-in desktop session and checks for normal on-screen windows. It exercises the polling loop with simulated button states and a GameController snapshot against Orbit when the test process has Accessibility access. A skip in the logs means live input delivery was unverified.
+The first integration command builds the launcher, Orbit and a SwiftUI iOS text editor called Scratchpad. It imports Orbit into a temporary library, checks its embedded framework and signatures, and tests input with a GameController snapshot. The windowed run also opens all three apps in a logged-in desktop session and checks for normal on-screen windows. It exercises the production polling loop with a GameController snapshot, six custom button assignments and a held stick drag against Orbit when the test process has Accessibility access. A skip in the logs means live input delivery was unverified.
 
 To try the SwiftUI sample separately, run `scripts/scratchpad.sh` and drag `target/scratchpad/Scratchpad.ipa` into OpenIPA. The batch tests mix both apps with damaged and duplicate files. A separate GitHub-hosted desktop test drags both samples into the launcher, enables Map controls, presses Play and sends keyboard and right-click events through WindowServer.
 

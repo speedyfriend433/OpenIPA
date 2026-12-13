@@ -84,3 +84,11 @@ The [0.2.2 desktop test](https://github.com/speedyfriend433/OpenIPA/actions/runs
 A guest reported a failed Keychain write during startup. The report now distinguishes that error from a missing library and explains the limits of ad hoc signing. A separate disposable CI fixture attempts to add a synthetic test value under a fresh ID, reports its status and removes the item if successful. OpenIPA does not run the fixture on users' computers or read Keychain contents.
 
 The [hosted test](https://github.com/speedyfriend433/OpenIPA/actions/runs/49078612056) returned `errSecMissingEntitlement` (-34018) from the sample's Keychain write. This identifies a limitation of the sample's signing configuration. A guest exception without an OSStatus alone cannot establish the same cause. Later in the same run, the two dropped files arrived in a different order. The UI test now explicitly selects Orbit before exercising Play.
+
+The [follow-up desktop test](https://github.com/speedyfriend433/OpenIPA/actions/runs/49079023360) passed the Keychain fixture, drop, selection, Play and all mapped input checks.
+
+## 0.2.3 · Custom input bindings
+
+The six tap actions now have per-app key, secondary mouse and extended gamepad assignments. The editor swaps duplicate bindings and supports disabling a single source. Older layouts retain their coordinates and default assignments. The input tests cover persistence, reassignment, inactive keys and the D-pad.
+
+The desktop controller test supplies an Apple GameController snapshot to the live mapper. It swaps A and B, assigns the triggers and checks the score inside the imported UIKit game after each of six presses. A separate test drives the actual launcher using session key and mouse events. A physical controller is still unverified.

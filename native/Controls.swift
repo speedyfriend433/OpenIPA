@@ -40,6 +40,7 @@ final class Controls {
         stop()
         guard profile.enabled, AXIsProcessTrusted() else { return }
         self.app = app
+        bindings = profile.bindings
         points = profile.targets.map(\.point)
         GCController.shouldMonitorBackgroundEvents = true
         task = Task { [weak self] in
@@ -57,22 +58,22 @@ final class Controls {
         }
     }
 
+    private var bindings = Profile.Bindings()
+    private let gamepad: @MainActor () -> GCExtendedGamepad?
+
+    init(gamepad: @escaping @MainActor () -> GCExtendedGamepad? = {
+        GCController.controllers().first(where: { $0.extendedGamepad != nil })?.extendedGamepad
+    }) {
+        self.gamepad = gamepad
+    }
+
     // Read only the configured keys while the selected game has focus.
-    private func hardware() -> (UInt32, OIPoint) {
-        Self.sample(pad: GCController.controllers().first(where: { $0.extendedGamepad != nil })?.extendedGamepad,
-               rightClick: secondary.sample(CGEventSource.buttonState(.combinedSessionState, button: .right))) {
+    private func tick(_ pid: pid_t, _ profile: Profile) {
+        let click = bindings.keys.contains(.rightClick) &&
+            secondary.sample(CGEventSource.buttonState(.combinedSessionState, button: .right))
+        let (mask, axis) = Self.sample(pad: gamepad(), rightClick: click, bindings: bindings) {
             CGEventSource.keyState(.combinedSessionState, key: $0)
         }
-    }
-
-    private let read: (@MainActor () -> (UInt32, OIPoint))?
-
-    init(read: (@MainActor () -> (UInt32, OIPoint))? = nil) {
-        self.read = read
-    }
-
-    private func tick(_ pid: pid_t, _ profile: Profile) {
-        let (mask, axis) = read?() ?? hardware()
         if state.owner == 0 {
             guard mask != 0 || hypot(axis.x, axis.y) > 0.18,
                   let area = Self.contentFrame(pid, inset: profile.topInset) else { return }
@@ -83,17 +84,32 @@ final class Controls {
         send(pid)
     }
 
-    static func sample(pad: GCExtendedGamepad?, rightClick: Bool, held: (CGKeyCode) -> Bool) -> (UInt32, OIPoint) {
-        let buttons = [
-            held(49) || pad?.buttonA.isPressed == true,
-            held(14) || pad?.buttonB.isPressed == true,
-            held(12) || pad?.buttonX.isPressed == true,
-            held(15) || pad?.buttonY.isPressed == true,
-            held(3) || pad?.leftShoulder.isPressed == true,
-            rightClick || pad?.rightShoulder.isPressed == true
-        ]
+    static func sample(pad: GCExtendedGamepad?, rightClick: Bool,
+                       bindings: Profile.Bindings = .init(), held: (CGKeyCode) -> Bool) -> (UInt32, OIPoint) {
+        func pressed(_ button: Profile.Button) -> Bool {
+            guard let pad else { return false }
+            return switch button {
+            case .off: false
+            case .a: pad.buttonA.isPressed
+            case .b: pad.buttonB.isPressed
+            case .x: pad.buttonX.isPressed
+            case .y: pad.buttonY.isPressed
+            case .l1: pad.leftShoulder.isPressed
+            case .r1: pad.rightShoulder.isPressed
+            case .l2: pad.leftTrigger.isPressed
+            case .r2: pad.rightTrigger.isPressed
+            }
+        }
         var mask: UInt32 = 0
-        for (index, pressed) in buttons.enumerated() where pressed { mask |= 1 << index }
+        for index in 0..<6 {
+            let key = bindings.keys[index]
+            let active = switch key {
+            case .off: false
+            case .rightClick: rightClick
+            default: held(key.rawValue)
+            }
+            if active || pressed(bindings.buttons[index]) { mask |= 1 << index }
+        }
         let x = Double((pad?.leftThumbstick.xAxis.value ?? 0) + (pad?.dpad.xAxis.value ?? 0))
         let y = Double((pad?.leftThumbstick.yAxis.value ?? 0) + (pad?.dpad.yAxis.value ?? 0))
         let axis = OIPoint(x: x + (held(2) ? 1 : 0) - (held(0) ? 1 : 0),

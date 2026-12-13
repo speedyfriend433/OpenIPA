@@ -20,6 +20,33 @@ struct Input {
         precondition(Set(sizes).isSuperset(of: [16, 32, 64, 128, 256, 512, 1024]))
         print("Verified packaged OpenIPA icon representations", sizes.sorted())
 
+        let testID = "org.openipa.test.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removeObject(forKey: "layout." + testID) }
+        var profile = Profile(enabled: true)
+        profile.targets[0].x = 0.35
+        profile.save(testID)
+        let old = Profile.load(testID)
+        precondition(old.enabled && old.targets[0].x == 0.35 && old.bindings == Profile.Bindings())
+        profile.bindings.setKey(.rightClick, at: 0)
+        profile.bindings.setKey(.one, at: 1)
+        profile.bindings.setButton(.b, at: 0)
+        profile.bindings.setButton(.r2, at: 2)
+        profile.bindings.setButton(.off, at: 3)
+        profile.bindings.setButton(.off, at: 4)
+        profile.bindings.setKey(.off, at: 4)
+        profile.save(testID)
+        let saved = Profile.load(testID)
+        precondition(saved.bindings == profile.bindings && saved.targets[0].x == 0.35)
+        precondition(saved.bindings.keys[5] == .space && saved.bindings.buttons[1] == .a)
+        precondition(saved.actionLabel(1) == "1 · A" && saved.symbol(2) == "R2")
+        precondition(saved.actionLabel(0) == "Mouse 2 · B" && saved.symbol(4) == "#5")
+        let (customMask, _) = Controls.sample(pad: nil, rightClick: true, bindings: saved.bindings) {
+            precondition($0 != 3 && $0 != 14 && $0 < 128, "Polled an unassigned key")
+            return $0 == 18 || $0 == 49
+        }
+        precondition(customMask == 0b100011)
+        print("Legacy layouts, saved remaps, swaps and disabled bindings passed")
+
         var click = Controls.SecondaryClick()
         precondition(!click.sample(false))
         for _ in 0..<30 { precondition(!click.sample(true)) }
@@ -50,6 +77,18 @@ struct Input {
             let up = oi_step(state, 0, OIPoint(), points, OIPoint())
             precondition(Controls.event(for: up, frame: frame)?.type == .leftMouseUp)
         }
+        pad.buttonA.setValue(1)
+        pad.rightTrigger.setValue(1)
+        pad.buttonY.setValue(1)
+        let (mapped, _) = Controls.sample(pad: pad, rightClick: false, bindings: saved.bindings) { _ in false }
+        precondition(mapped == 0b000110)
+        pad.buttonA.setValue(0)
+        pad.rightTrigger.setValue(0)
+        pad.buttonY.setValue(0)
+        pad.dpad.setValueForXAxis(-1, yAxis: 0)
+        let (_, dpad) = Controls.sample(pad: pad, rightClick: false) { _ in false }
+        precondition(dpad.x < 0 && dpad.y == 0)
+        pad.dpad.setValueForXAxis(0, yAxis: 0)
         pad.leftThumbstick.setValueForXAxis(1, yAxis: 1)
         let (_, stick) = Controls.sample(pad: pad, rightClick: false) { _ in false }
         let (_, keysAxis) = Controls.sample(pad: nil, rightClick: false) { $0 == 13 || $0 == 2 }

@@ -23,7 +23,7 @@ struct TargetMap: View {
                 }
                 ForEach(profile.targets.indices, id: \.self) { i in
                     let t = profile.targets[i]
-                    Text(Profile.symbols[i]).font(.headline)
+                    Text(profile.symbol(i)).font(.headline)
                         .frame(width: 34, height: 34)
                         .background(i == index ? Color.mint : Color.white.opacity(0.15), in: .circle)
                         .foregroundStyle(i == index ? .black : .white)

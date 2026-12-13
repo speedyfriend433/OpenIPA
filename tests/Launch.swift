@@ -42,33 +42,28 @@ struct Launch {
         guard let pad = controller.extendedGamepad, let frame = Controls.contentFrame(pid, inset: 28) else {
             fatalError("Unable to locate the game window or gamepad")
         }
-        final class Input {
-            var key: CGKeyCode?
-            var rightClick = false
-        }
-        let input = Input()
-        let controls = Controls {
-            Controls.sample(pad: pad, rightClick: input.rightClick) { $0 == input.key }
-        }
-        controls.start(app, profile: Profile(enabled: true))
+        // Use the production poller and mapping logic. Substitute only an
+        // Apple gamepad snapshot for the connected controller.
+        let controls = Controls(gamepad: { pad })
         defer { controls.stop() }
-        let keys: [CGKeyCode?] = [49, nil, 12, 15, 3, nil]
-        for index in 0..<6 {
+        var profile = Profile(enabled: true)
+        profile.bindings.setButton(.b, at: 0)
+        profile.bindings.setButton(.l2, at: 4)
+        profile.bindings.setButton(.r2, at: 5)
+        controls.start(app, profile: profile)
+        let buttons = [pad.buttonB, pad.buttonA, pad.buttonX, pad.buttonY, pad.leftTrigger, pad.rightTrigger]
+        for (index, button) in buttons.enumerated() {
             precondition(app.isActive && !app.isTerminated)
-            pad.buttonB.setValue(index == 1 ? 1 : 0)
-            input.key = keys[index]
-            input.rightClick = index == 5
+            button.setValue(1)
             try await Task.sleep(for: .milliseconds(160))
-            input.key = nil
-            input.rightClick = false
-            pad.buttonB.setValue(0)
+            button.setValue(0)
             try await Task.sleep(for: .milliseconds(260))
             let title = windowTitle(pid)
             guard title.contains("\(index + 1) stars") else {
                 fatalError("Expected hit \(index+1), got \(title) for frame \(frame)")
             }
         }
-        print("Orbit acknowledged six mapped inputs")
+        print("Orbit acknowledged six remapped controller actions including both triggers")
         pad.leftThumbstick.setValueForXAxis(1, yAxis: 0)
         try await Task.sleep(for: .milliseconds(350))
         pad.leftThumbstick.setValueForXAxis(0, yAxis: 0)
