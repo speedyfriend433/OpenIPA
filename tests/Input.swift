@@ -1,9 +1,25 @@
 import AppKit
 import GameController
+import ImageIO
 
 @main
 struct Input {
     @MainActor static func main() {
+        let url = URL(filePath: "dist/OpenIPA.app", directoryHint: .isDirectory)
+        guard let bundle = Bundle(url: url),
+              let file = bundle.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+              let icon = bundle.url(forResource: file, withExtension: nil),
+              let source = CGImageSourceCreateWithURL(icon as CFURL, nil) else {
+            fatalError("Missing app icon in the launcher bundle")
+        }
+        let sizes = (0..<CGImageSourceGetCount(source)).compactMap { index -> Int? in
+            guard let image = CGImageSourceCreateImageAtIndex(source, index, nil),
+                  image.height == image.width else { return nil }
+            return image.width
+        }
+        precondition(Set(sizes).isSuperset(of: [16, 32, 64, 128, 256, 512, 1024]))
+        print("Verified packaged OpenIPA icon representations", sizes.sorted())
+
         let controller = GCController.withExtendedGamepad()
         guard let pad = controller.extendedGamepad else { fatalError("No extended gamepad") }
         let buttons = [pad.buttonA, pad.buttonB, pad.buttonX, pad.buttonY, pad.leftShoulder, pad.rightShoulder]

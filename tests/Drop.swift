@@ -38,11 +38,18 @@ final class Drop: NSView, NSDraggingSource {
 
     static func runTest() async throws {
         let args = CommandLine.arguments
-        let config = NSWorkspace.OpenConfiguration()
-        config.createsNewApplicationInstance = true
-        let app = try await NSWorkspace.shared.openApplication(at: URL(filePath: args[1]), configuration: config)
-        defer { app.terminate() }
+        // Run the actual release executable as a test child, like the other
+        // UI tests. Keep its console output attached to the CI log.
+        let child = Process()
+        child.executableURL = Bundle(url: URL(filePath: args[1]))?.executableURL
+        try child.run()
+        defer { if child.isRunning { child.terminate() } }
         try await Task.sleep(for: .seconds(2))
+        guard let app = NSRunningApplication(processIdentifier: child.processIdentifier) else {
+            fatalError("Launcher exited")
+        }
+        app.activate()
+        try await Task.sleep(for: .milliseconds(500))
         guard let frame = Controls.contentFrame(app.processIdentifier, inset: 28) else {
             fatalError("No launcher window for drop test")
         }
@@ -132,7 +139,15 @@ final class Drop: NSView, NSDraggingSource {
             try await Task.sleep(for: .milliseconds(100))
         }
         guard let guest else {
-            fatalError("Play did not foreground the dropped Orbit app. Active app: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "unknown")")
+            func labels(_ element: AXUIElement, depth: Int = 0) -> [String] {
+                guard depth < 24 else { return [] }
+                let own = [kAXTitleAttribute, kAXValueAttribute].compactMap { attribute(element, $0) as? String }
+                let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+                return own + children.flatMap { labels($0, depth: depth + 1) }
+            }
+            let windows = attribute(launcherAX, kAXWindowsAttribute) as? [AXUIElement] ?? []
+            let summary = windows.flatMap { labels($0) }.joined(separator: " ")
+            fatalError("Play did not foreground the dropped Orbit app. Active app: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "unknown"). Launcher: \(summary)")
         }
         defer { guest.terminate() }
         try await Task.sleep(for: .seconds(2))

@@ -62,3 +62,9 @@ Inspect Libraries reports direct links and bundled files. Run Diagnostics now ca
 ### Release launcher input test
 
 The [0.2.1 desktop run](https://github.com/speedyfriend433/OpenIPA/actions/runs/49076929336) verified the startup fixture under App Sandbox, six mapped actions, a held drag and a two-file drop. The extended desktop test now uses the release launcher's Map controls switch and Play button after the drop. It posts five keys and a right-click on the GitHub-hosted desktop and checks the UIKit score after each action. Orbit displays its score in the window title after each hit.
+
+### App icon and desktop test
+
+The supplied 1024-pixel artwork is in `assets/OpenIPA.png`. Both builds package it as a macOS icon with standard and Retina sizes before signing. The integration test looks up the icon through the built app's Info.plist and decodes each representation with ImageIO.
+
+The [first extended input run](https://github.com/speedyfriend433/OpenIPA/actions/runs/49077275919) stopped with the launcher still in front after Play. The desktop test now runs the release executable as a child of the test runner with console output attached and reports the launcher's visible messages if Play fails.
