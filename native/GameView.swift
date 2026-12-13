@@ -28,6 +28,7 @@ struct GameView: View {
                     if library.preparing || library.diagnosing { ProgressView().controlSize(.small) }
                     Button(library.diagnosing ? "Testing…" : (library.preparing ? "Preparing…" : "Play"), systemImage: "play.fill") { library.launch(game, profile: profile) }
                         .buttonStyle(.borderedProminent).controlSize(.large)
+                        .accessibilityIdentifier("openipa.play")
                         .keyboardShortcut(.return, modifiers: [])
                         .disabled(library.preparing || library.diagnosing)
                     Menu("Options", systemImage: "ellipsis.circle") {
@@ -55,6 +56,7 @@ struct GameView: View {
                 Toggle(isOn: $profile.enabled) {
                     Label("Map controls", systemImage: "gamecontroller").font(.title2.bold())
                 }.toggleStyle(.switch)
+                    .accessibilityIdentifier("openipa.mapping")
                 if profile.enabled {
                     LayoutEditor(profile: $profile)
                 } else {

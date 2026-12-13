@@ -52,7 +52,8 @@ if [[ ${1:-} == --windows ]]; then
     "$app/Orbit" --probe | grep -q 'UIViewController GCController org.openipa.guest.org.openipa.example.orbit'
     "$temp/Launch" "$PWD/dist/OpenIPA.app" "$app" "$temp/Queue/org.openipa.example.scratchpad/Game.app"
     if [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
-        "$temp/Drop" "$PWD/dist/OpenIPA.app" "$PWD/target/example/Orbit.ipa" "$PWD/target/scratchpad/Scratchpad.ipa"
+        # The last installed app is selected for Play.
+        "$temp/Drop" "$PWD/dist/OpenIPA.app" "$PWD/target/scratchpad/Scratchpad.ipa" "$PWD/target/example/Orbit.ipa"
     fi
 fi
 echo 'Checks passed'

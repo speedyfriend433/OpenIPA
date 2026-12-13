@@ -58,3 +58,7 @@ Added an opt-in identifier suffix for builds that expect the original bundle ID 
 A generated iOS fixture has a linked library that exits successfully before main when the host identifier has an unexpected prefix. Tests verify a silent exit, successful startup with the suffix, and a return to the original behavior after restoring the default. Local headless tests use a standalone test signature for the fixture. The desktop workflow retains the app sandbox.
 
 Inspect Libraries reports direct links and bundled files. Run Diagnostics now captures both output streams and shows bundled image and initializer traces when available. The launcher distinguishes a missing launch path from a confirmed different app. Only the sample projects and source code are used by the public tests.
+
+### Release launcher input test
+
+The [0.2.1 desktop run](https://github.com/speedyfriend433/OpenIPA/actions/runs/49076929336) verified the startup fixture under App Sandbox, six mapped actions, a held drag and a two-file drop. The extended desktop test now uses the release launcher's Map controls switch and Play button after the drop. It posts five keys and a right-click on the GitHub-hosted desktop and checks the UIKit score after each action. Orbit displays its score in the window title after each hit.

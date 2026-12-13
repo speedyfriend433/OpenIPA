@@ -61,9 +61,7 @@ extern int orbit_increment(void);
     self.hits += orbit_increment();
     self.score.text = [NSString stringWithFormat:@"Orbit   /   %ld stars", (long)self.hits];
     [self.view setNeedsLayout];
-    if ([NSProcessInfo.processInfo.arguments containsObject:@"--test-controls"]) {
-        self.view.window.windowScene.title = self.score.text;
-    }
+    self.view.window.windowScene.title = self.score.text;
 }
 @end
 
