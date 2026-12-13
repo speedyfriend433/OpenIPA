@@ -1,0 +1,23 @@
+name: Apple silicon
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  launch:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup update stable && rustup default stable
+      - run: scripts/test.sh --windows
+      - run: ditto -c -k --keepParent dist/OpenIPA.app dist/OpenIPA.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenIPA-arm64
+          path: dist/OpenIPA.zip
