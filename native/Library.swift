@@ -14,6 +14,8 @@ final class Library {
     init(root: URL = Core.root) { self.root = root }
 
     var error: String?
+    var diagnostic: String?
+    private(set) var diagnosing = false
     let controls = Controls()
 
     var selected: Game? { games.first { $0.id == selection } }
@@ -89,6 +91,29 @@ final class Library {
                     return
                 }
                 controls.start(app, profile: profile)
+                Task {
+                    try? await Task.sleep(for: .seconds(4))
+                    if app.isTerminated && !diagnosing && error == nil {
+                        error = "\(game.name) closed shortly after launch. For the exit status and startup messages, choose Run Diagnostics in its options menu."
+                    }
+                }
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    func diagnose(_ game: Game) {
+        guard !preparing && !diagnosing else { return }
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: "org.openipa.guest." + game.id).isEmpty else {
+            error = "Quit \(game.name) before testing its startup."
+            return
+        }
+        diagnosing = true
+        Task {
+            defer { diagnosing = false }
+            do {
+                diagnostic = try await Task.detached(priority: .userInitiated) { [root] in
+                    try Core.call("diagnose", game.id, root: root) as String
+                }.value
             } catch { self.error = error.localizedDescription }
         }
     }

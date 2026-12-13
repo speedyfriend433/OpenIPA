@@ -36,3 +36,7 @@ The [desktop import test](https://github.com/speedyfriend433/OpenIPA/actions/run
 An early importer handled the main executable and the Frameworks directory but missed dynamic libraries loaded next to the executable. The updated importer also converts loose dylibs. Play checks older installations and stages the conversion, verifies the signed copy and performs an atomic directory swap. The test game now depends on both an embedded framework and a separate library addressed through `@executable_path`. The integration test recreates an old install, upgrades it twice and checks the resulting platform and signature.
 
 The [full migration run](https://github.com/speedyfriend433/OpenIPA/actions/runs/49074433102) passed. It launched the upgraded game, verified six mapped hits and a held drag, opened Scratchpad, and confirmed a two-file AppKit drop into the launcher.
+
+### Startup diagnostics
+
+Added an early-exit notification and an optional diagnostic launch that reports the child process status and a bounded standard error tail. Unit tests exercise exit codes and buffer limits. No guest reports are sent to GitHub.

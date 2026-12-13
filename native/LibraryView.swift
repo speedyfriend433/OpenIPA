@@ -2,6 +2,7 @@ import SwiftUI
 
 struct LibraryView: View {
     @Bindable var library: Library
+    @ViewState private var showReport = false
     @ViewState private var hovering = false
     @ViewState private var notice = false
     @ViewState private var search = ""
@@ -69,6 +70,20 @@ struct LibraryView: View {
                     }
                     .padding(14).allowsHitTesting(false)
             }
+        }
+        .onChange(of: library.diagnostic) { showReport = library.diagnostic != nil }
+        .sheet(isPresented: $showReport, onDismiss: { library.diagnostic = nil }) {
+            VStack(alignment: .leading, spacing: 16) {
+                Label("Startup diagnostics", systemImage: "stethoscope").font(.title2.bold())
+                Text("This separate launch uses native input. Review the output for personal data before sharing.").foregroundStyle(.secondary)
+                ScrollView {
+                    Text(library.diagnostic ?? "").font(.body.monospaced()).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding().background(.quaternary, in: .rect(cornerRadius: 12))
+                Button("Done") { showReport = false }.keyboardShortcut(.defaultAction)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }.padding(24).frame(width: 580, height: 390)
         }
         .onChange(of: library.error) { notice = library.error != nil }
         .alert("OpenIPA", isPresented: $notice) {

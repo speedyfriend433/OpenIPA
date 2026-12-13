@@ -23,17 +23,18 @@ struct GameView: View {
                         Text(game.id).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                     Spacer()
-                    if library.preparing { ProgressView().controlSize(.small) }
-                    Button(library.preparing ? "Preparing…" : "Play", systemImage: "play.fill") { library.launch(game, profile: profile) }
+                    if library.preparing || library.diagnosing { ProgressView().controlSize(.small) }
+                    Button(library.diagnosing ? "Testing…" : (library.preparing ? "Preparing…" : "Play"), systemImage: "play.fill") { library.launch(game, profile: profile) }
                         .buttonStyle(.borderedProminent).controlSize(.large)
                         .keyboardShortcut(.return, modifiers: [])
-                        .disabled(library.preparing)
+                        .disabled(library.preparing || library.diagnosing)
                     Menu("Options", systemImage: "ellipsis.circle") {
+                        Button("Run Diagnostics", systemImage: "stethoscope") { library.diagnose(game) }
                         Button("Show in Finder", systemImage: "folder") {
                             NSWorkspace.shared.activateFileViewerSelecting([game.url])
                         }
                         Button("Move to Trash…", systemImage: "trash", role: .destructive) { confirmRemoval = true }
-                    }.disabled(library.preparing).labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
+                    }.disabled(library.preparing || library.diagnosing).labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
                 }
                 Divider()
                 Toggle(isOn: $profile.enabled) {

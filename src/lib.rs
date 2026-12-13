@@ -1,4 +1,5 @@
 mod archive;
+mod diagnostics;
 mod macho;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -208,12 +209,15 @@ pub fn request(action: &str, arg: &str, library: &Path) -> Result<String> {
     match action {
         "import" => Ok(serde_json::to_string(&install(Path::new(arg), library)?)?),
         "list" => Ok(serde_json::to_string(&list(library)?)?),
+        "diagnose" => diagnostics::launch(library, arg),
         "prepare" => Ok(serde_json::to_string(&prepare(library, arg)?)?),
         "launch" => {
             let game = prepare(library, arg)?;
             run(Command::new("/usr/bin/open").arg(game.path))
         }
-        _ => bail!("Usage: openipa import FILE.ipa | list | prepare BUNDLE_ID | launch BUNDLE_ID"),
+        _ => bail!(
+            "Usage: openipa import FILE.ipa | list | prepare BUNDLE_ID | diagnose BUNDLE_ID | launch BUNDLE_ID"
+        ),
     }
 }
 
