@@ -117,4 +117,6 @@ Separated direct launch from the PlayCover handoff. Timeout messages identify th
 
 Link Signed Build and Finder drops accept signed Catalyst products in place. They have distinct library identities and control layouts, even when an imported IPA uses the same original ID. The Rust check verifies platform and signing metadata before linking and before launch. Linked entries cannot enter IPA repair, identifier changes, diagnostics or Trash.
 
-The KeychainCheck Xcode project includes an opt-in round trip for a fresh synthetic item in its own access group. Automated builds compile the sample without a development account, verify rejection of an ad hoc signature and test stale link handling. A successful team-signed Keychain round trip requires a developer's provisioned build and remains unverified.
+The KeychainCheck Xcode project includes an opt-in round trip for a fresh synthetic item in its own access group. Automated builds compile the sample without a development account, verify rejection of an ad hoc signature and test stale link handling.
+
+On 2026-12-13 a user confirmed that their team-signed Mac Catalyst build of KeychainCheck created, read back and deleted its test item. This verifies native Keychain access for that provisioned sample. Ordinary IPA imports still use ad hoc signing.
