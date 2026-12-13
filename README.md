@@ -96,3 +96,11 @@ For an exact weak reference to the iOS MarketplaceKit framework, OpenIPA uses th
 ### Keychain write failures
 
 Mac Catalyst apps use the data protection Keychain, whose access groups come from the app's signing entitlements. OpenIPA's local ad hoc signature does not provide a provisioned group. Switching identifier formats cannot grant access. An app that requires this capability at startup may need a developer-provisioned Mac build. A generic write failure does not establish the precise system error. See Apple's [Mac Keychain overview](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains) and [provisioning profile guide](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles).
+
+### Launch an existing PlayCover copy
+
+If you already have a working copy in PlayCover, select the same game in OpenIPA and choose **… → Launch PlayCover Copy… → Launch**. This one-time action asks macOS to open that installation directly. It uses the external app's own data. OpenIPA does not bundle [PlayTools](https://github.com/PlayCover/PlayTools), replace Keychain calls or transfer saves. Some games may still require launch through PlayCover itself.
+
+OpenIPA looks for `~/Library/Containers/io.playcover.PlayCover/Applications/<original-id>.app`, checks its identifier and verifies the on-disk signature. Only launch copies you trust. Signature verification alone cannot establish the publisher of an ad hoc signed app. The CLI command `target/release/openipa playcover-path BUNDLE_ID` checks the path without launching.
+
+**Map controls** applies the selected game's OpenIPA layout after macOS confirms the running copy's path and identifier. If actions fire twice, disable mapping in one launcher. **Play**, **Run Diagnostics**, compatibility updates and **Move to Trash** still apply only to the OpenIPA copy.

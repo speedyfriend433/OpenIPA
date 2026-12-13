@@ -2,6 +2,7 @@ mod archive;
 mod diagnostics;
 mod libraries;
 mod macho;
+mod playcover;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -272,6 +273,9 @@ pub fn request(action: &str, arg: &str, library: &Path) -> Result<String> {
     match action {
         "import" => Ok(serde_json::to_string(&install(Path::new(arg), library)?)?),
         "list" => Ok(serde_json::to_string(&list(library)?)?),
+        "playcover-path" => Ok(serde_json::to_string(&playcover::verified_copy(
+            library, arg,
+        )?)?),
         "libraries" => Ok(serde_json::to_string(&libraries::report(library, arg)?)?),
         "diagnose" => diagnostics::launch(library, arg),
         "suffix-id" | "prefix-id" => Ok(serde_json::to_string(&prepare_as(
@@ -285,7 +289,7 @@ pub fn request(action: &str, arg: &str, library: &Path) -> Result<String> {
             run(Command::new("/usr/bin/open").arg(game.path))
         }
         _ => bail!(
-            "Usage: openipa import FILE.ipa | list | libraries BUNDLE_ID | prepare BUNDLE_ID | suffix-id BUNDLE_ID | prefix-id BUNDLE_ID | diagnose BUNDLE_ID | launch BUNDLE_ID"
+            "Usage: openipa import FILE.ipa | list | playcover-path BUNDLE_ID | libraries BUNDLE_ID | prepare BUNDLE_ID | suffix-id BUNDLE_ID | prefix-id BUNDLE_ID | diagnose BUNDLE_ID | launch BUNDLE_ID"
         ),
     }
 }

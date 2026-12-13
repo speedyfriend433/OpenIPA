@@ -44,10 +44,38 @@ test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = org.op
 target/release/openipa suffix-id org.openipa.example.orbit
 test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = org.openipa.example.orbit.openipa.guest
 echo 'Old library migration and identifier preservation passed'
+# Use only a generated sample and a temporary home for external launch tests.
+home="$temp/External Home"
+id=org.openipa.example.orbit
+other="$home/Library/Containers/io.playcover.PlayCover/Applications/$id.app"
+mkdir -p "$(dirname "$other")"
+resolve_copy() { HOME="$home" target/release/openipa playcover-path "$id"; }
+expect_rejection() {
+    if resolve_copy > "$temp/result" 2>&1 || ! grep -Fq "$1" "$temp/result"; then
+        cat "$temp/result" >&2
+        exit 1
+    fi
+}
+expect_rejection 'No matching PlayCover installation'
+cp -R "$app" "$other"
+expect_rejection 'identifier mismatch'
+plutil -replace CFBundleIdentifier -string "$id" "$other/Info.plist"
+expect_rejection 'did not pass signature verification'
+codesign --force --sign - --entitlements native/App.entitlements "$other"
+mv "$other" "$temp/moved.app"
+ln -s "$temp/moved.app" "$other"
+expect_rejection 'No matching PlayCover installation'
+unlink "$other"
+mv "$temp/moved.app" "$other"
+shasum -a 256 "$other/Info.plist" "$other/Orbit" "$app/Info.plist" "$app/Orbit" > "$temp/before"
+test "$(resolve_copy)" = "\"$other\""
+echo 'PlayCover lookup, identity, signature and symlink checks passed'
 test "$(ls -A "$OPENIPA_LIBRARY")" = org.openipa.example.orbit
 "${swift[@]}" -import-objc-header native/OpenIPA.h native/{Profile,Controls,Core,Game,Library}.swift tests/ImportQueue.swift \
     target/release/libopenipa.a -o "$temp/QueueCheck"
 "$temp/QueueCheck" "$temp" target/example/Orbit.ipa target/scratchpad/Scratchpad.ipa
+"${swift[@]}" -import-objc-header native/OpenIPA.h native/{Profile,Controls,Core,Game,Library}.swift tests/External.swift \
+    target/release/libopenipa.a -o "$temp/External"
 "${swift[@]}" -import-objc-header native/OpenIPA.h native/{Profile,Controls}.swift tests/Launch.swift \
     target/release/libopenipa.a -o "$temp/Launch"
 "${swift[@]}" -import-objc-header native/OpenIPA.h native/{Profile,Controls,Core,Game}.swift tests/Drop.swift \
@@ -56,7 +84,10 @@ if [[ ${1:-} == --windows ]]; then
     "$app/Orbit" --probe | grep -q 'UIViewController GCController org.openipa.example.orbit.openipa.guest'
     "$temp/Launch" "$PWD/dist/OpenIPA.app" "$app" "$temp/Queue/org.openipa.example.scratchpad/Game.app"
     if [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
+        HOME="$home" "$temp/External" "$OPENIPA_LIBRARY" "$other"
         "$temp/Drop" "$PWD/dist/OpenIPA.app" "$PWD/target/scratchpad/Scratchpad.ipa" "$PWD/target/example/Orbit.ipa"
     fi
 fi
+shasum -a 256 -c "$temp/before"
+codesign --verify --strict --deep "$other"
 echo 'Checks passed'

@@ -92,3 +92,9 @@ The [follow-up desktop test](https://github.com/speedyfriend433/OpenIPA/actions/
 The six tap actions now have per-app key, secondary mouse and extended gamepad assignments. The editor swaps duplicate bindings and supports disabling a single source. Older layouts retain their coordinates and default assignments. The input tests cover persistence, reassignment, inactive keys and the D-pad.
 
 The desktop controller test supplies an Apple GameController snapshot to the live mapper. It swaps A and B, assigns the triggers and checks the score inside the imported UIKit game after each of six presses. A separate test drives the actual launcher using session key and mouse events. A physical controller is still unverified.
+
+## 0.2.4 · Launch an existing PlayCover installation
+
+Added a one-time launch option for games already installed in both libraries. Rust checks the matching external bundle and signature. Swift verifies the running app's identity before enabling mapped controls. External copies stay outside OpenIPA's repair, diagnostic and removal paths. This leaves native Keychain behavior unchanged.
+
+Tests use a temporary home with a second signed Orbit fixture. They cover missing apps, identifier mismatches, modified metadata, symlinks and unchanged bundle files. The hosted desktop test checks that the external window opens and the OpenIPA library selection stays intact.

@@ -194,7 +194,7 @@ fn observe(command: &mut Command, app: &Path) -> Result<String> {
     }
     let errors = err.text();
     if keychain_failure(err.exception.as_deref(), &errors) {
-        sections.push("Keychain compatibility\nThe app reported a Keychain failure. OpenIPA’s ad hoc signing does not provide a provisioned Keychain access group. Changing the bundle ID cannot grant one. Apps that require this capability need an authorized Mac build from the developer.".into());
+        sections.push("Keychain compatibility\nThe app reported a Keychain failure. OpenIPA’s ad hoc signing does not provide a provisioned Keychain access group. Changing the bundle ID cannot grant one. You may need a developer-provisioned Mac build. If you already have a working installation in PlayCover, choose … → Launch PlayCover Copy… to open it with its own data.".into());
     }
     if err.images.is_empty() {
         sections.push(

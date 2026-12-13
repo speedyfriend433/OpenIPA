@@ -5,6 +5,7 @@ struct GameView: View {
     let library: Library
     @ViewState private var profile: Profile
     @ViewState private var confirmIdentifier = false
+    @ViewState private var confirmPlayCover = false
     @ViewState private var confirmRemoval = false
 
     init(game: Game, library: Library) {
@@ -32,6 +33,10 @@ struct GameView: View {
                         .keyboardShortcut(.return, modifiers: [])
                         .disabled(library.preparing || library.diagnosing)
                     Menu("Options", systemImage: "ellipsis.circle") {
+                        Button("Launch PlayCover Copy…", systemImage: "arrow.up.forward.app") {
+                            confirmPlayCover = true
+                        }
+                        Divider()
                         if game.supportsSuffix {
                             Button(game.usesSuffix ? "Use Legacy Identifier Prefix…" : "Use Identifier Suffix…", systemImage: "tag") {
                                 confirmIdentifier = true
@@ -74,6 +79,12 @@ struct GameView: View {
         }
         .onChange(of: profile.enabled) { if !profile.enabled { library.controls.stop() } }
         .onChange(of: try? JSONEncoder().encode(profile)) { profile.save(game.id) }
+        .alert("Launch the PlayCover copy of \(game.name)?", isPresented: $confirmPlayCover) {
+            Button("Cancel", role: .cancel) {}
+            Button("Launch") { library.launch(game, profile: profile, playCoverCopy: true) }
+        } message: {
+            Text("Opens the existing PlayCover installation for \(game.id) with its own saves and settings. This uses your OpenIPA control layout if mapping is on. The regular Play button still opens the OpenIPA copy.")
+        }
         .alert(game.usesSuffix ? "Use the legacy identifier prefix?" : "Use an identifier suffix?", isPresented: $confirmIdentifier) {
             Button("Cancel", role: .cancel) {}
             Button("Apply") { library.changeIdentifier(game) }
