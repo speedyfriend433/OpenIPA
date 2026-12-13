@@ -39,16 +39,21 @@ final class Controls {
     }
 
     // Read only the configured keys while the selected game has focus.
-    private func held(_ code: CGKeyCode) -> Bool {
-        CGEventSource.keyState(.combinedSessionState, key: code)
+    private static func hardware() -> (UInt32, OIPoint) {
+        sample(pad: GCController.controllers().first(where: { $0.extendedGamepad != nil })?.extendedGamepad,
+               rightClick: CGEventSource.buttonState(.combinedSessionState, button: .right)) {
+            CGEventSource.keyState(.combinedSessionState, key: $0)
+        }
+    }
+
+    private let read: @MainActor () -> (UInt32, OIPoint)
+
+    init(read: @escaping @MainActor () -> (UInt32, OIPoint) = Controls.hardware) {
+        self.read = read
     }
 
     private func tick(_ pid: pid_t, _ profile: Profile) {
-        let (mask, axis) = Self.sample(
-            pad: GCController.controllers().first(where: { $0.extendedGamepad != nil })?.extendedGamepad,
-            rightClick: CGEventSource.buttonState(.combinedSessionState, button: .right),
-            held: held
-        )
+        let (mask, axis) = read()
         if state.owner == 0 {
             guard mask != 0 || hypot(axis.x, axis.y) > 0.18,
                   let area = Self.contentFrame(pid, inset: profile.topInset) else { return }
@@ -91,8 +96,7 @@ final class Controls {
 
     // Route through WindowServer so UIKit receives window-local coordinates.
     // Refuse to start a gesture over another app, including floating panels.
-    @discardableResult
-    static func deliver(_ state: OIPointer, frame: CGRect, to pid: pid_t) -> Bool {
+    private static func deliver(_ state: OIPointer, frame: CGRect, to pid: pid_t) -> Bool {
         guard let event = event(for: state, frame: frame) else { return false }
         if state.event == 1 {
             var hit: AXUIElement?

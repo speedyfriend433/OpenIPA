@@ -42,6 +42,10 @@ struct LibraryView: View {
                     Text("Import a trusted, unencrypted IPA to prepare a local copy for Apple silicon.")
                         .frame(maxWidth: 330)
                 } actions: {
+                    if let demo = Bundle.main.url(forResource: "Orbit", withExtension: "ipa") {
+                        Button("Try Orbit", systemImage: "star.fill") { library.add(demo) }
+                            .controlSize(.large)
+                    }
                     Button("Import IPA…", action: library.choose)
                         .buttonStyle(.borderedProminent).controlSize(.large)
                 }

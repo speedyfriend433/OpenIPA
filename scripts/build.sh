@@ -6,6 +6,17 @@ cargo build --release --locked
 app=dist/OpenIPA.app
 mkdir -p "$app/Contents/MacOS"
 cp native/Info.plist "$app/Contents/"
+if [[ ${1:-} == --example ]]; then
+    if [[ -n ${IOS_DEVELOPER_DIR:-} ]]; then
+        DEVELOPER_DIR="$IOS_DEVELOPER_DIR" scripts/example.sh
+    else
+        scripts/example.sh
+    fi
+    mkdir -p "$app/Contents/Resources"
+    cp target/example/Orbit.ipa "$app/Contents/Resources/"
+else
+    rm -f "$app/Contents/Resources/Orbit.ipa"
+fi
 xcrun swiftc -target arm64-apple-macosx15.0 -swift-version 6 -O \
     -module-cache-path "$PWD/target/swift-cache" -import-objc-header native/OpenIPA.h \
     native/*.swift target/release/libopenipa.a -o "$app/Contents/MacOS/OpenIPA"

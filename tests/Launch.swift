@@ -42,21 +42,26 @@ struct Launch {
         guard let pad = controller.extendedGamepad, let frame = Controls.contentFrame(pid, inset: 28) else {
             fatalError("Unable to locate the game window or gamepad")
         }
-        let points = Profile().targets.map(\.point)
-        let keys: [CGKeyCode] = [49, 14, 12, 15, 3]
+        final class Input {
+            var key: CGKeyCode?
+            var rightClick = false
+        }
+        let input = Input()
+        let controls = Controls {
+            Controls.sample(pad: pad, rightClick: input.rightClick) { $0 == input.key }
+        }
+        controls.start(app, profile: Profile(enabled: true))
+        defer { controls.stop() }
+        let keys: [CGKeyCode?] = [49, nil, 12, 15, 3, nil]
         for index in 0..<6 {
             precondition(app.isActive && !app.isTerminated)
             pad.buttonB.setValue(index == 1 ? 1 : 0)
-            let (mask, axis) = Controls.sample(pad: pad, rightClick: index == 5) { key in
-                index != 1 && index < keys.count && keys[index] == key
-            }
-            let down = oi_step(OIPointer(), mask, axis, points, OIPoint())
-            guard Controls.deliver(down, frame: frame, to: pid) else {
-                fatalError("No guest under target at step \(index) in frame \(frame)")
-            }
-            try await Task.sleep(for: .milliseconds(80))
-            let up = oi_step(down, 0, OIPoint(), points, OIPoint())
-            Controls.deliver(up, frame: frame, to: pid)
+            input.key = keys[index]
+            input.rightClick = index == 5
+            try await Task.sleep(for: .milliseconds(160))
+            input.key = nil
+            input.rightClick = false
+            pad.buttonB.setValue(0)
             try await Task.sleep(for: .milliseconds(260))
             let title = windowTitle(pid)
             guard title.contains("\(index + 1) stars") else {
@@ -64,6 +69,13 @@ struct Launch {
             }
         }
         print("Orbit acknowledged six mapped inputs")
+        pad.leftThumbstick.setValueForXAxis(1, yAxis: 0)
+        try await Task.sleep(for: .milliseconds(350))
+        pad.leftThumbstick.setValueForXAxis(0, yAxis: 0)
+        try await Task.sleep(for: .milliseconds(350))
+        let title = windowTitle(pid)
+        guard title.contains("Stick moved") else { fatalError("Drag missed, got \(title)") }
+        print("Orbit acknowledged a held stick drag")
     }
 
     static func windowTitle(_ pid: pid_t) -> String {

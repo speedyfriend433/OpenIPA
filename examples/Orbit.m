@@ -8,6 +8,7 @@ extern int orbit_position(int score);
 @property(nonatomic,strong) UIButton *target;
 @property(nonatomic,strong) UILabel *score;
 @property(nonatomic) NSInteger hits;
+@property(nonatomic) CGPoint start;
 @end
 
 @implementation Orbit
@@ -40,10 +41,19 @@ extern int orbit_position(int score);
 }
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     [super touchesBegan:touches withEvent:event];
+    self.start = [touches.anyObject locationInView:self.view];
     if ([NSProcessInfo.processInfo.arguments containsObject:@"--test-controls"]) {
         self.view.window.windowScene.title = [NSString stringWithFormat:@"Miss %@, expected %@",
             NSStringFromCGPoint([touches.anyObject locationInView:self.view]),
             NSStringFromCGRect(self.target.frame)];
+    }
+}
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [super touchesEnded:touches withEvent:event];
+    CGPoint end = [touches.anyObject locationInView:self.view];
+    if (end.x - self.start.x > 20 && fabs(end.y - self.start.y) < 10 &&
+        [NSProcessInfo.processInfo.arguments containsObject:@"--test-controls"]) {
+        self.view.window.windowScene.title = @"Stick moved";
     }
 }
 - (void)hit {
