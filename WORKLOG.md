@@ -76,3 +76,9 @@ A user confirmed that putting the original identifier first restored startup for
 The previous 4 KiB error buffer could lose the exception reason at the top of a long trace. Diagnostics now preserve the beginning and end of both streams and a short exception excerpt. Copy Report is a manual action. No reports are uploaded.
 
 The [desktop input run](https://github.com/speedyfriend433/OpenIPA/actions/runs/49077920667) reached five hits from five key events. The right-click missed the sixth target. The mapper now waits until the secondary button is released before sending a short primary tap.
+
+The [0.2.2 desktop test](https://github.com/speedyfriend433/OpenIPA/actions/runs/49078275956) confirmed a real drop into the release launcher, enabling mapping, Play, five WindowServer keyboard actions and the right-click. It also verified controller snapshot input, a stick drag and all icon sizes.
+
+### Keychain diagnostics
+
+A guest reported a failed Keychain write during startup. The report now distinguishes that error from a missing library and explains the limits of ad hoc signing. A separate disposable CI fixture attempts to add a synthetic test value under a fresh ID, reports its status and removes the item if successful. OpenIPA does not run the fixture on users' computers or read Keychain contents.

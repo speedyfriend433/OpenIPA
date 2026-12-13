@@ -57,3 +57,23 @@ check closed
 "$cli" suffix-id "$id"
 check ready
 echo 'Bundled library startup trace and identifier round trip passed'
+
+# Only the disposable hosted desktop runs the synthetic Keychain write.
+if [[ $mode == --windows && ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
+    id=org.openipa.example.write-test
+    plutil -replace CFBundleIdentifier -string "$id" "$app/Info.plist"
+    rm "$app/Feature.dylib"
+    xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 -fobjc-arc \
+        -framework Foundation -framework Security tests/Keychain.m -o "$app/Probe"
+    (cd "$temp" && /usr/bin/zip -qr Keychain.ipa Payload)
+    "$cli" import "$temp/Keychain.ipa"
+    report=$("$cli" diagnose "$id")
+    echo "$report"
+    if grep -q 'errSecMissingEntitlement' <<< "$report"; then
+        grep -q 'Keychain compatibility' <<< "$report"
+        echo 'Confirmed missing entitlement in ad hoc Catalyst fixture'
+    else
+        grep -q 'SecItemAdd status 0' <<< "$report"
+        grep -q 'exit code 0' <<< "$report"
+    fi
+fi

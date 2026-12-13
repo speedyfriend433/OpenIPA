@@ -90,3 +90,7 @@ The CLI equivalents are `suffix-id BUNDLE_ID` and `prefix-id BUNDLE_ID`. Quit th
 ### Framework compatibility
 
 For an exact weak reference to the iOS MarketplaceKit framework, OpenIPA uses the versioned Apple framework under macOS iOSSupport. This can resolve missing Swift type metadata on systems that provide it. [Apple documents platform limitations](https://developer.apple.com/documentation/marketplacekit/distributing-your-app-on-an-alternative-marketplace) for Catalyst. Apps that require marketplace services can still fail.
+
+### Keychain write failures
+
+Mac Catalyst apps use the data protection Keychain, whose access groups come from the app's signing entitlements. OpenIPA's local ad hoc signature does not provide a provisioned group. Switching identifier formats cannot grant access. An app that requires this capability at startup may need a developer-provisioned Mac build. A generic write failure does not establish the precise system error. See Apple's [Mac Keychain overview](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains) and [provisioning profile guide](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles).

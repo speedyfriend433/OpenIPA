@@ -133,6 +133,18 @@ fn drain(
     (capture, reader)
 }
 
+fn keychain_failure(exception: Option<&str>, errors: &str) -> bool {
+    exception.is_some_and(|reason| {
+        let reason = reason.to_ascii_lowercase();
+        reason.contains("couldn't add the keychain item")
+            || reason.contains("failed to add keychain item")
+    }) || errors.contains("errSecMissingEntitlement")
+        && errors.lines().any(|line| {
+            let line = line.to_ascii_lowercase();
+            line.contains("keychain") || line.contains("secitem")
+        })
+}
+
 fn observe(command: &mut Command, app: &Path) -> Result<String> {
     let mut child = command
         .env("DYLD_PRINT_LIBRARIES", "1")
@@ -180,6 +192,10 @@ fn observe(command: &mut Command, app: &Path) -> Result<String> {
     if let Some(reason) = &err.exception {
         sections.push(format!("Exception detail\n{reason}"));
     }
+    let errors = err.text();
+    if keychain_failure(err.exception.as_deref(), &errors) {
+        sections.push("Keychain compatibility\nThe app reported a Keychain failure. OpenIPA’s ad hoc signing does not provide a provisioned Keychain access group. Changing the bundle ID cannot grant one. Apps that require this capability need an authorized Mac build from the developer.".into());
+    }
     if err.images.is_empty() {
         sections.push(
             "No bundled image trace available. Use Inspect Libraries to check the installed files."
@@ -194,7 +210,6 @@ fn observe(command: &mut Command, app: &Path) -> Result<String> {
             err.initializers.join("\n")
         ));
     }
-    let errors = err.text();
     let output = stdout.lock().unwrap().text();
     if errors.is_empty() && output.is_empty() {
         sections.push("No standard error or standard output.".into());
@@ -280,6 +295,23 @@ mod tests {
         assert!(log.text().starts_with("Starting app"));
         assert!(log.text().ends_with("terminated"));
         assert!(log.exception.as_deref().unwrap().contains("reason: 'test'"));
+    }
+
+    #[test]
+    fn distinguishes_keychain_failures_from_unrelated_messages() {
+        assert!(keychain_failure(
+            Some("reason: 'Couldn't add the Keychain Item.'"),
+            ""
+        ));
+        assert!(keychain_failure(
+            None,
+            "Keychain write failed with errSecMissingEntitlement"
+        ));
+        assert!(!keychain_failure(None, "Keychain initialized"));
+        assert!(!keychain_failure(
+            Some("unrelated exception"),
+            "errSecMissingEntitlement"
+        ));
     }
 
     #[test]
