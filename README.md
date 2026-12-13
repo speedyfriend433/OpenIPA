@@ -19,6 +19,18 @@ Choose **Try Orbit** in an empty library to use the bundled sample. You can also
 
 Only import trusted builds you have permission to run. Imported apps execute native code. The importer creates a separate copy, changes its bundle identifier, targets Mac Catalyst and signs it with App Sandbox and outgoing network access. The source IPA stays untouched. Installed copies live in `~/Library/Application Support/OpenIPA/Apps`. Use the game's menu to reveal the copy or move it to the Trash.
 
+## Export a local signing project
+
+For a trusted build you have permission to repackage and sign, including its embedded libraries, choose **… → Export Signing Project…** on the imported copy. Apply any pending compatibility update first. Finder reveals a private project in `~/Library/Application Support/OpenIPA/DeveloperBuilds`. It contains a copy of the app. Keep that directory private.
+
+1. Open **OpenIPAGuest.xcodeproj**, select the **OpenIPAGuest** target, and choose your team in **Signing & Capabilities** with automatic signing enabled.
+2. Select **My Mac (Mac Catalyst)** and press **⌘B**. Under **Products**, right-click **OpenIPAGuest.app** and choose **Show in Finder**.
+3. Drag that product into OpenIPA and press **Play** on the **Signed** entry. To see startup errors, run the same project in Xcode with **⌘R**.
+
+Each export creates a new bundle ID. Rebuild the same project to keep that identity. Xcode handles provisioning for the app's own Keychain group. Saves, publisher access groups and account sessions are not transferred. Apps that require the original identity, specific services or the original resource layout may still fail. The export preserves the compiled executable and libraries and cannot change how the app requests Keychain access.
+
+The CLI equivalent is `target/release/openipa export-project BUNDLE_ID`. Set `OPENIPA_PROJECTS` to choose an output folder outside the installed app library.
+
 ## Use your own signed Mac Catalyst build
 
 If you develop an app that needs Apple's Keychain, build it with your team in Xcode. OpenIPA can link that signed **.app** in place, preserving its original profile and entitlements. For a small example, open [KeychainCheck.xcodeproj](examples/KeychainCheck/KeychainCheck.xcodeproj) in Xcode.

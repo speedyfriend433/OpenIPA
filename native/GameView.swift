@@ -8,6 +8,7 @@ struct GameView: View {
     @ViewState private var confirmIdentifier = false
     @ViewState private var confirmDirectLaunch = false
     @ViewState private var confirmRemoval = false
+    @ViewState private var confirmExport = false
 
     init(game: Game, library: Library, requestPlayCover: @escaping () -> Void) {
         self.game = game
@@ -63,6 +64,8 @@ struct GameView: View {
                             }
                             Button("Inspect Libraries", systemImage: "shippingbox") { library.inspect(game) }
                             Button("Diagnose OpenIPA Copy", systemImage: "stethoscope") { library.diagnose(game) }
+                            Button("Export Signing Project…", systemImage: "hammer") { confirmExport = true }
+                                .disabled(game.needsUpdate || library.busy)
                         }
                         Button("Show in Finder", systemImage: "folder") {
                             NSWorkspace.shared.activateFileViewerSelecting([game.url])
@@ -115,6 +118,12 @@ struct GameView: View {
             Button("Apply") { library.changeIdentifier(game) }
         } message: {
             Text("OpenIPA will sign this copy as \(game.usesSuffix ? "org.openipa.guest." + game.id : game.id + ".openipa.guest"). Saves and preferences may be separate. Switch back here to use the previous container. Your controls stay the same.")
+        }
+        .alert("Export a signing project for \(game.name)?", isPresented: $confirmExport) {
+            Button("Cancel", role: .cancel) {}
+            Button("Export") { library.exportProject(game) }
+        } message: {
+            Text("Only sign builds and embedded libraries you trust and have permission to sign. OpenIPA will reveal a new Xcode project in Finder. Its app ID, saves and Keychain group are separate. Your installed copy stays unchanged.")
         }
         .alert("Move \(game.name) to Trash?", isPresented: $confirmRemoval) {
             Button("Cancel", role: .cancel) {}

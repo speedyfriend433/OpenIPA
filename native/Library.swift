@@ -388,6 +388,20 @@ final class Library {
         return executable?.resolvingSymlinksInPath().deletingLastPathComponent().standardizedFileURL.path == target
     }
 
+    func exportProject(_ game: Game) {
+        guard game.linked == nil && !game.needsUpdate && !busy && !preparing && !diagnosing else { return }
+        preparing = true
+        Task {
+            defer { preparing = false }
+            do {
+                let path = try await Task.detached(priority: .userInitiated) { [root] in
+                    try Core.call("export-project", game.id, root: root) as String
+                }.value
+                NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path, directoryHint: .isDirectory)])
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
     func inspect(_ game: Game) {
         guard game.linked == nil && !preparing && !diagnosing else { return }
         diagnosticGame = nil

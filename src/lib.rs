@@ -4,6 +4,7 @@ mod diagnostics;
 mod libraries;
 mod macho;
 mod playcover;
+mod project;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -272,6 +273,14 @@ fn prepare_as(library: &Path, id: &str, suffix: Option<bool>) -> Result<Game> {
 
 pub fn request(action: &str, arg: &str, library: &Path) -> Result<String> {
     match action {
+        "export-project" => {
+            let parent = std::env::var_os("OPENIPA_PROJECTS")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| library.with_file_name("DeveloperBuilds"));
+            Ok(serde_json::to_string(&project::export(
+                library, arg, &parent,
+            )?)?)
+        }
         "catalyst-build" => Ok(serde_json::to_string(&catalyst::inspect(Path::new(arg))?)?),
         "import" => Ok(serde_json::to_string(&install(Path::new(arg), library)?)?),
         "list" => Ok(serde_json::to_string(&list(library)?)?),
@@ -291,7 +300,7 @@ pub fn request(action: &str, arg: &str, library: &Path) -> Result<String> {
             run(Command::new("/usr/bin/open").arg(game.path))
         }
         _ => bail!(
-            "Usage: openipa import FILE.ipa | list | catalyst-build FILE.app | playcover-path BUNDLE_ID | libraries BUNDLE_ID | prepare BUNDLE_ID | suffix-id BUNDLE_ID | prefix-id BUNDLE_ID | diagnose BUNDLE_ID | launch BUNDLE_ID"
+            "Usage: openipa import FILE.ipa | list | export-project BUNDLE_ID | catalyst-build FILE.app | playcover-path BUNDLE_ID | libraries BUNDLE_ID | prepare BUNDLE_ID | suffix-id BUNDLE_ID | prefix-id BUNDLE_ID | diagnose BUNDLE_ID | launch BUNDLE_ID"
         ),
     }
 }

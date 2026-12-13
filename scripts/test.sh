@@ -45,6 +45,7 @@ test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = org.op
 target/release/openipa suffix-id org.openipa.example.orbit
 test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = org.openipa.example.orbit.openipa.guest
 echo 'Old library migration and identifier preservation passed'
+scripts/test-export.sh "${1:-}"
 # Use only a generated sample and a temporary home for external launch tests.
 home="$temp/External Home"
 id=org.openipa.example.orbit

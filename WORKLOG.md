@@ -120,3 +120,9 @@ Link Signed Build and Finder drops accept signed Catalyst products in place. The
 The KeychainCheck Xcode project includes an opt-in round trip for a fresh synthetic item in its own access group. Automated builds compile the sample without a development account, verify rejection of an ad hoc signature and test stale link handling.
 
 On 2026-12-13 a user confirmed that their team-signed Mac Catalyst build of KeychainCheck created, read back and deleted its test item. This verifies native Keychain access for that provisioned sample. Ordinary IPA imports still use ad hoc signing.
+
+## 0.2.8 · Export a local Xcode signing project
+
+Added a Rust exporter, a Finder reveal action and an explanation in Keychain diagnostics. Each export stages an independent Catalyst project with a fresh identifier and one app-specific Keychain group. Xcode manages signing. The launcher keeps the original installation and existing signed links intact.
+
+The integration test exports Orbit, builds the project without a developer account, compares the executable and embedded libraries, verifies a temporary ad hoc signature and checks the original installation. The windowed test also probes the exported product. Provisioning and Keychain behavior require testing the signed app with its developer team.
