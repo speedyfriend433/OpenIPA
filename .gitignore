@@ -1,0 +1,9 @@
+/target/
+/dist/
+/.history/
+.DS_Store
+*.ipa
+*.app/
+*.bundle
+*.p12
+*.mobileprovision
